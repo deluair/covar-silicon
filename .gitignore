@@ -1,0 +1,11 @@
+# Ignore Python caches, local temp files, build intermediates
+__pycache__/
+*.py[cod]
+*.o
+*.dSYM/
+.pytest_cache/
+.DS_Store
+data/raw/*.tmp
+results/tmp_*
+results/out_c.bin
+results/out_c_simd.bin

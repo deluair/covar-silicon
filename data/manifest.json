@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-24T15:27:55Z",
+  "fdic_filter": "ACTIVE:1 AND INSFDIC:1 AND REPDTE:20260930",
+  "fdic_repdte": "20260930",
+  "file_count": 12,
+  "files": [
+    {
+      "filename": "49_Industry_Portfolios_Daily_CSV.zip",
+      "relpath": "data/raw/49_Industry_Portfolios_Daily_CSV.zip",
+      "source": "Kenneth French Data Library",
+      "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/49_Industry_Portfolios_Daily_CSV.zip",
+      "description": "Daily value-weighted 49 industry portfolio returns (Banks, Insur, RlEst, Fin)",
+      "bytes": 4180758,
+      "sha256": "40f34cf571d1f6ae4aed9474ef4445adfdd06a34f6bd826b5830853d50d68353"
+    },
+    {
+      "filename": "F-F_Research_Data_Factors_daily_CSV.zip",
+      "relpath": "data/raw/F-F_Research_Data_Factors_daily_CSV.zip",
+      "source": "Kenneth French Data Library",
+      "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_daily_CSV.zip",
+      "description": "Daily Fama-French market excess return (Mkt-RF) and risk-free rate (RF)",
+      "bytes": 178487,
+      "sha256": "22ddbe90cb8a14084074524f6c5c2b7d64f79ae31c7575143cefc0e68e0199fa"
+    },
+    {
+      "filename": "fred_VIXCLS.csv",
+      "relpath": "data/raw/fred_VIXCLS.csv",
+      "source": "FRED (Federal Reserve Bank of St. Louis)",
+      "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=VIXCLS",
+      "description": "CBOE Volatility Index (VIX) daily close",
+      "bytes": 162445,
+      "sha256": "cf6bc2f85bd2bf7c72de47be5fd9f2a4086eebcb7ce49256d1fcb4707de0dd21"
+    },
+    {
+      "filename": "fred_DTB3.csv",
+      "relpath": "data/raw/fred_DTB3.csv",
+      "source": "FRED (Federal Reserve Bank of St. Louis)",
+      "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DTB3",
+      "description": "3-Month Treasury Bill secondary market rate",
+      "bytes": 302121,
+      "sha256": "f7152541c16f76ff208c74ab162e93c6492c698dba2582a4aa54433df23b2fb5"
+    },
+    {
+      "filename": "fred_DGS10.csv",
+      "relpath": "data/raw/fred_DGS10.csv",
+      "source": "FRED (Federal Reserve Bank of St. Louis)",
+      "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10",
+      "description": "10-Year Treasury constant maturity yield",
+      "bytes": 269835,
+      "sha256": "d9484ed287ccb69d4bbf7ea75ec59a8bbe8e2523ac850f29fda58ffcaffd89e4"
+    },
+    {
+      "filename": "fred_BAA10Y.csv",
+      "relpath": "data/raw/fred_BAA10Y.csv",
+      "source": "FRED (Federal Reserve Bank of St. Louis)",
+      "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAA10Y",
+      "description": "Moody's Baa corporate bond spread over 10-Year Treasury",
+      "bytes": 169264,
+      "sha256": "1dbdc358e4cd379f9d0f052cd1b5d326e98ca393b1bec887fb465c557f37af22"
+    },
+    {
+      "filename": "fred_T10Y3M.csv",
+      "relpath": "data/raw/fred_T10Y3M.csv",
+      "source": "FRED (Federal Reserve Bank of St. Louis)",
+      "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=T10Y3M",
+      "description": "10-Year minus 3-Month Treasury term spread",
+      "bytes": 187033,
+      "sha256": "692404e86ee20ed0bd605c34878e74ac670694e9518898ed43bb8a03b3cd7547"
+    },
+    {
+      "filename": "fred_DFF.csv",
+      "relpath": "data/raw/fred_DFF.csv",
+      "source": "FRED (Federal Reserve Bank of St. Louis)",
+      "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFF",
+      "description": "Federal Funds effective rate (short-term funding spread DFF - DTB3)",
+      "bytes": 425403,
+      "sha256": "a2415f0c1ba37a4af4a3c7d4d0c05917bab39f0aa327e9b5cb626f4dfe17f691"
+    },
+    {
+      "filename": "fred_TEDRATE.csv",
+      "relpath": "data/raw/fred_TEDRATE.csv",
+      "source": "FRED (Federal Reserve Bank of St. Louis)",
+      "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=TEDRATE",
+      "description": "TED Spread (historical pre-2022 interbank liquidity benchmark)",
+      "bytes": 148321,
+      "sha256": "291d6007c287e3a1a56fff7879dcfa5aaa44620bc0a68cb2ab8ccf032795c99d"
+    },
+    {
+      "filename": "fred_SOFR.csv",
+      "relpath": "data/raw/fred_SOFR.csv",
+      "source": "FRED (Federal Reserve Bank of St. Louis)",
+      "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=SOFR",
+      "description": "Secured Overnight Financing Rate (modern interbank funding benchmark)",
+      "bytes": 36062,
+      "sha256": "0cfb90b495ce8b52d0a2a91dd7b7145fd1aaba9e065f0b39a379a8276d52a5eb"
+    },
+    {
+      "filename": "fred_SP500.csv",
+      "relpath": "data/raw/fred_SP500.csv",
+      "source": "FRED (Federal Reserve Bank of St. Louis)",
+      "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500",
+      "description": "S&P 500 equity index daily close",
+      "bytes": 48891,
+      "sha256": "bf73913b5dd34f084b86c4430410dca0f066621c5d7ac3f2ddbd3d309bb9f16c"
+    },
+    {
+      "filename": "fdic_top50_insured_20260930.json",
+      "relpath": "data/raw/fdic_top50_insured_20260930.json",
+      "source": "FDIC BankFind Financials API (ACTIVE:1 AND INSFDIC:1)",
+      "url": "https://api.fdic.gov/banks/financials?filters=ACTIVE%3A1%20AND%20INSFDIC%3A1%20AND%20REPDTE%3A20260930&fields=CERT%2CNAME%2CREPDTE%2CASSET%2CEQTOT%2CRBCT1%2CDEP%2CLIAB%2CFREPO%2CFREPP%2CCHBAL%2COTHBRF%2CNETINC&sort_by=ASSET&sort_order=DESC&limit=50&format=json",
+      "description": "Top-50 active FDIC-insured US banks Call Report snapshot (20260930)",
+      "bytes": 13634,
+      "sha256": "781475b54654f5c9322048334e6381573147b9c935eba70d2d15bc8553a29dab"
+    }
+  ]
+}
