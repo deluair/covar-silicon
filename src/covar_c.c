@@ -30,7 +30,7 @@ typedef struct {
     double *inflow_base; /* [N] */
 } Scratch;
 
-static void qr_frisch_newton_col(
+static int qr_frisch_newton_col(
     const double *X_col, /* [p][t_stride] */
     const double *y_vec,
     const double *w_cap,
@@ -85,7 +85,7 @@ static void qr_frisch_newton_col(
             H[k * p + j] = acc;
         }
     }
-    cholesky_factor(H, L, p);
+    if (!cholesky_factor(H, L, p)) return 0;
     cholesky_solve(L, rhs, beta, p);
 
     /* Compute initial residuals r = y - X beta and scale */
@@ -118,7 +118,8 @@ static void qr_frisch_newton_col(
     const double tol_res = 1e-11 * y_norm;
     const double inv_2n = 1.0 / (2.0 * (double)t_act);
 
-    for (int iter = 0; iter < 80; ++iter) {
+    int converged = 0;
+    for (int iter = 0; iter < 160; ++iter) {
         /* 2. Residuals, complementarity gap, and diagonal scaling Q */
         double gap = 0.0;
         double norm_d2 = 0.0;
@@ -160,6 +161,7 @@ static void qr_frisch_newton_col(
         }
 
         if (gap < tol_gap && norm_p2 < tol_res * tol_res && norm_d2 < tol_res * tol_res) {
+            converged = 1;
             break;
         }
 
@@ -176,7 +178,7 @@ static void qr_frisch_newton_col(
                 H[k * p + j] = acc;
             }
         }
-        cholesky_factor(H, L, p);
+        if (!cholesky_factor(H, L, p)) return 0;
         cholesky_solve(L, rhs, db, p);
 
         /* 4. Affine predictor direction + max step lengths */
@@ -300,12 +302,14 @@ static void qr_frisch_newton_col(
         }
     }
 
+    if (!converged) return 0;
     for (uint32_t j = 0; j < p; ++j) {
         beta_out[j] = beta[j];
     }
+    return 1;
 }
 
-static void run_eisenberg_noe_scalar(
+static int run_eisenberg_noe_scalar(
     const ParsedInput *inp,
     double *out_shortfall,
     double *out_eq_loss,
@@ -358,7 +362,7 @@ static void run_eisenberg_noe_scalar(
             uint32_t active_mask = 0xFFU;
             uint32_t iters_lane[8] = {0, 0, 0, 0, 0, 0, 0, 0};
 
-            for (uint32_t it = 1; it <= 200; ++it) {
+            for (uint32_t it = 1; it <= 500; ++it) {
                 double max_diff[8] = {0, 0, 0, 0, 0, 0, 0, 0};
                 for (uint32_t i = 0; i < N; ++i) {
                     const double *row = pt + (size_t)i * N;
@@ -396,6 +400,7 @@ static void run_eisenberg_noe_scalar(
                 active_mask = next_mask;
                 if (active_mask == 0) break;
             }
+            if (active_mask != 0) return 0;
 
             /* Recompute final inflow for equity loss & summary accounting */
             double sf[8] = {0}, el[8] = {0}, td[8] = {0}, fd[8] = {0};
@@ -440,20 +445,26 @@ static void run_eisenberg_noe_scalar(
         double inv_m = 1.0 / (double)M;
         for (uint32_t i = 0; i < N; ++i) bf_k[i] *= inv_m;
     }
+    return 1;
 }
 
 int main(int argc, char **argv) {
     if (argc != 3) return EXIT_ARGS;
 
     HardenedIO io;
-    int rc = hardened_open_and_read(argv[1], argv[2], &io);
+    int rc = hardened_read_input(argv[1], &io);
     if (rc != EXIT_OK) return rc;
 
     ParsedInput inp;
     rc = parse_and_validate_input(io.in_buf, io.in_size, &inp);
     if (rc != EXIT_OK) {
         munmap(io.in_buf, io.in_map_size);
-        close(io.out_fd);
+        return rc;
+    }
+
+    rc = hardened_open_output(argv[2], &io);
+    if (rc != EXIT_OK) {
+        munmap(io.in_buf, io.in_map_size);
         return rc;
     }
 
@@ -587,14 +598,22 @@ int main(int argc, char **argv) {
         double *bc1 = beta_covar_q1 + (size_t)s_i * (P + 1U);
         double *bc2 = beta_covar_q2 + (size_t)s_i * (P + 1U);
 
-        qr_frisch_newton_col(sc.X_col, xi_sec, sc.w_act, T, T_stride, P, h->tau1, bv1, &sc);
-        qr_frisch_newton_col(sc.X_col, xi_sec, sc.w_act, T, T_stride, P, h->tau2, bv2, &sc);
-        qr_frisch_newton_col(sc.X_col, xi_sec, sc.w_act, T, T_stride, P, 0.50,    bv5, &sc);
+        int ok = 1;
+        ok &= qr_frisch_newton_col(sc.X_col, xi_sec, sc.w_act, T, T_stride, P, h->tau1, bv1, &sc);
+        ok &= qr_frisch_newton_col(sc.X_col, xi_sec, sc.w_act, T, T_stride, P, h->tau2, bv2, &sc);
+        ok &= qr_frisch_newton_col(sc.X_col, xi_sec, sc.w_act, T, T_stride, P, 0.50,    bv5, &sc);
 
         double *col_xi = sc.X_col + (size_t)P * T_stride;
         for (uint32_t t = 0; t < T; ++t) col_xi[t] = xi_sec[t];
-        qr_frisch_newton_col(sc.X_col, inp.X_sys, sc.w_act, T, T_stride, P + 1U, h->tau1, bc1, &sc);
-        qr_frisch_newton_col(sc.X_col, inp.X_sys, sc.w_act, T, T_stride, P + 1U, h->tau2, bc2, &sc);
+        ok &= qr_frisch_newton_col(sc.X_col, inp.X_sys, sc.w_act, T, T_stride, P + 1U, h->tau1, bc1, &sc);
+        ok &= qr_frisch_newton_col(sc.X_col, inp.X_sys, sc.w_act, T, T_stride, P + 1U, h->tau2, bc2, &sc);
+        if (!ok) {
+            munmap(scratch_mem, scratch_map);
+            munmap(out_buf, out_map);
+            munmap(io.in_buf, io.in_map_size);
+            close(io.out_fd);
+            return EXIT_OUTPUT_NONFINITE;
+        }
 
         double *vq1 = var_q1 + (size_t)s_i * T;
         double *vq2 = var_q2 + (size_t)s_i * T;
@@ -664,9 +683,17 @@ int main(int argc, char **argv) {
                 }
             }
             double bv1[16], bv5[16], bc1[16];
-            qr_frisch_newton_col(sc.X_col, col_xi, sc.w_act, t_act, T_stride, P, h->tau1, bv1, &sc);
-            qr_frisch_newton_col(sc.X_col, col_xi, sc.w_act, t_act, T_stride, P, 0.50,    bv5, &sc);
-            qr_frisch_newton_col(sc.X_col, sc.y_act, sc.w_act, t_act, T_stride, P + 1U, h->tau1, bc1, &sc);
+            int ok = 1;
+            ok &= qr_frisch_newton_col(sc.X_col, col_xi, sc.w_act, t_act, T_stride, P, h->tau1, bv1, &sc);
+            ok &= qr_frisch_newton_col(sc.X_col, col_xi, sc.w_act, t_act, T_stride, P, 0.50,    bv5, &sc);
+            ok &= qr_frisch_newton_col(sc.X_col, sc.y_act, sc.w_act, t_act, T_stride, P + 1U, h->tau1, bc1, &sc);
+            if (!ok) {
+                munmap(scratch_mem, scratch_map);
+                munmap(out_buf, out_map);
+                munmap(io.in_buf, io.in_map_size);
+                close(io.out_fd);
+                return EXIT_OUTPUT_NONFINITE;
+            }
 
             double mean_diff = 0.0;
             for (uint32_t j = 0; j < P; ++j) mean_diff += mean_m[j] * (bv1[j] - bv5[j]);
@@ -688,9 +715,15 @@ int main(int argc, char **argv) {
     }
 
     /* Stage 4: Eisenberg-Noe Interbank Clearing across K_topos x M_scen */
-    run_eisenberg_noe_scalar(
+    if (!run_eisenberg_noe_scalar(
         &inp, en_shortfall, en_eq_loss, en_tot_def, en_cont_def, en_rounds, en_bank_freq, &sc
-    );
+    )) {
+        munmap(scratch_mem, scratch_map);
+        munmap(out_buf, out_map);
+        munmap(io.in_buf, io.in_map_size);
+        close(io.out_fd);
+        return EXIT_OUTPUT_NONFINITE;
+    }
 
     uint64_t t_end = read_cntvct();
     /* === TIMED COMPUTE REGION END === */

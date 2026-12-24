@@ -113,5 +113,10 @@
       "bytes": 13634,
       "sha256": "781475b54654f5c9322048334e6381573147b9c935eba70d2d15bc8553a29dab"
     }
-  ]
+  ],
+  "processed_input": {
+    "relpath": "data/processed/covar_input.bin",
+    "bytes": 4853656,
+    "sha256": "3302b1360aa56f6401bfd46e21299ed3034275c85077c77b2721b9bb85a6fd0c"
+  }
 }

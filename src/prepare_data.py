@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Prepare canonical binary dataset (data/processed/covar_input.bin) from verified raw primary files.
 
-Zero mock data: every return, macro state variable, and bank balance-sheet figure is derived
-directly from the 12 SHA-256-pinned primary datasets in data/raw/.
+Primary empirical data (100% public, SHA-256 pinned in data/manifest.json):
+  - Kenneth French 49 Industry Portfolios & Fama-French Factors (1990-2026)
+  - FRED macro state variables (Adrian-Brunnermeier-style specification)
+  - FDIC BankFind Top-50 active insured US banks (Q3 2026, REPDTE:20260930)
+
+Stylized stress-testing grid (deterministic, seeded RNG 20261224):
+  - 10,000 synthetic interbank clearing shock scenarios across 3 RAS topologies.
 """
 
 from __future__ import annotations
@@ -191,8 +196,14 @@ def build_weekly_panel() -> dict[str, object]:
             }
         )
 
-    # Construct lagged state matrix M_{t-1} with 7 canonical Adrian-Brunnermeier (2016) state variables:
+    # Construct lagged state matrix M_{t-1} with 7 Adrian-Brunnermeier-style macro state variables:
     #   [1.0, VIX_{t-1}, LiqSpread_{t-1}, dDTB3_{t-1}, T10Y3M_{t-1}, BAA10Y_{t-1}, Mkt_{t-1}, RlEstEx_{t-1}]
+    # Differences from Adrian & Brunnermeier (2016) canonical specification:
+    #   - VIXCLS replaces rolling realized equity volatility
+    #   - DFF - DTB3 replaces TED spread (discontinued Jan 2022)
+    #   - Levels of T10Y3M and BAA10Y replace weekly changes in yield-curve slope and credit spread
+    # Note: the week of 2001-09-10 (1 trading day due to 9/11 market closure) is excluded by len(dates) >= 3,
+    # so 2001-09-21 conditions on 2001-09-07 lagged state variables across a 14-day gap.
     # Starts at index 2 so dDTB3_{t-1} = DTB3_{t-1} - DTB3_{t-2} is exact.
     dates_out: list[str] = []
     m_rows: list[list[float]] = []
@@ -268,7 +279,11 @@ def ras_fit(row_sums: np.ndarray, col_sums: np.ndarray, mask: np.ndarray, tol: f
     return mat, err, it
 
 
-def build_fdic_and_interbank(banks_ret: np.ndarray, mkt_ret: np.ndarray) -> dict[str, object]:
+def build_fdic_and_interbank(
+    banks_ret: np.ndarray,
+    mkt_ret: np.ndarray,
+    dates: list[str],
+) -> dict[str, object]:
     """Load Top-50 active FDIC-insured US banks and reconstruct 3 RAS interbank topologies."""
     fdic_path = RAW_DIR / f"fdic_top50_insured_{FDIC_REPDTE}.json"
     raw = json.loads(fdic_path.read_text(encoding="utf-8"))
@@ -276,9 +291,13 @@ def build_fdic_and_interbank(banks_ret: np.ndarray, mkt_ret: np.ndarray) -> dict
     if len(rows) != 50:
         raise ValueError(f"Expected 50 FDIC banks, got {len(rows)}")
 
-    # Empirical Banks sector market beta from Kenneth French weekly data (1990-2026)
-    cov_bm = float(np.cov(banks_ret, mkt_ret, ddof=1)[0, 1])
-    var_m = float(np.var(mkt_ret, ddof=1))
+    # Strict Q3 2026 cutoff (<= 2026-09-30; last weekly observation 2026-09-25) so October returns
+    # never leak into Q3 2026 (REPDTE:20260930) SRISK beta calibration.
+    cutoff_iso = f"{FDIC_REPDTE[:4]}-{FDIC_REPDTE[4:6]}-{FDIC_REPDTE[6:8]}"
+    q3_mask = np.array([d <= cutoff_iso for d in dates], dtype=bool)
+    cutoff_last_date = [d for d in dates if d <= cutoff_iso][-1]
+    cov_bm = float(np.cov(banks_ret[q3_mask], mkt_ret[q3_mask], ddof=1)[0, 1])
+    var_m = float(np.var(mkt_ret[q3_mask], ddof=1))
     sector_bank_beta = cov_bm / var_m
 
     # Convert FDIC $ thousands -> $ millions
@@ -308,26 +327,35 @@ def build_fdic_and_interbank(banks_ret: np.ndarray, mkt_ret: np.ndarray) -> dict
     bank_beta = np.clip(sector_bank_beta * np.sqrt(leverage / avg_lev), 0.50, 2.50)
 
     # Closed-system Top-50 interbank clearing pool:
-    # Keep nominal interbank obligations p_bar = FREPP + OTHBRF literally in $M;
-    # scale claims proportionally so sum(c) == sum(p_bar) == $1.66T.
+    # Note: Call Report CHBAL and OTHBRF include external exposures outside the Top-50 network
+    # (e.g., Federal Home Loan Bank advances per FFIEC Call Report instructions).
+    # We keep nominal obligations p_bar = FREPP + OTHBRF in $M and scale claims ($2.931T) by
+    # pool_total / sum(ib_claims_raw) (~0.565) to close the $1.657T obligations pool.
     p_bar = ib_liab_raw.copy()
     pool_total = float(np.sum(p_bar))
-    c_claims = ib_claims_raw * (pool_total / float(np.sum(ib_claims_raw)))
+    claims_raw_total = float(np.sum(ib_claims_raw))
+    claims_scale = pool_total / claims_raw_total
+    c_claims = ib_claims_raw * claims_scale
 
-    # Baseline non-interbank operating cash flow so baseline Equity = Tier 1 capital (zero baseline default)
+    # Baseline non-interbank operating cash flow so baseline Equity = Tier 1 capital (zero baseline default).
+    # Note: because c_claims exceeds tier1 + p_bar for 3 custody banks, e_base is negative for those 3 banks.
     e_base = tier1 + p_bar - c_claims
+    neg_e_base_banks = [
+        {"name": names[i], "cert": certs[i], "e_base_usd_b": round(float(e_base[i]) / 1e3, 2)}
+        for i in range(50)
+        if e_base[i] < 0.0
+    ]
 
     n = 50
-    # Topology 0: Dense Maximum-Entropy RAS (all i != j, density 100% of off-diagonal)
+    # Topology 0: Dense Maximum-Entropy RAS (all i != j, density 100.0% of off-diagonal)
     mask_dense = np.ones((n, n), dtype=np.int8)
     np.fill_diagonal(mask_dense, 0)
 
-    # Topology 1: Medium-Density RAS (~50% density): Top-12 core fully connected + each bank connects
-    # to top 24 counterparties by counterparty claim/liability mass (symmetric union)
+    # Topology 1: Medium-Density RAS (64.5% density): Top-16 hub connections + +/- 4 size-rank peers
     mask_med = np.zeros((n, n), dtype=np.int8)
     mask_med[:12, :12] = 1
     for i in range(n):
-        # Connect to top 16 banks + 8 nearest size-rank peers
+        # Connect to top 16 banks + +/- 4 nearest size-rank peers
         mask_med[i, :16] = 1
         mask_med[:16, i] = 1
         lo = max(0, i - 4)
@@ -336,7 +364,7 @@ def build_fdic_and_interbank(banks_ret: np.ndarray, mkt_ret: np.ndarray) -> dict
         mask_med[lo:hi, i] = 1
     np.fill_diagonal(mask_med, 0)
 
-    # Topology 2: Sparse Core-Periphery RAS (~26% density, Craig & von Peter 2014):
+    # Topology 2: Sparse Core-Periphery RAS (26.3% density, Craig & von Peter 2014):
     # Top-6 money-center core fully connected; periphery banks connect exclusively to Top-6 core
     # plus immediate +/- 1 rank regional peer (strongly connected, high hub concentration).
     mask_sparse = np.zeros((n, n), dtype=np.int8)
@@ -350,9 +378,9 @@ def build_fdic_and_interbank(banks_ret: np.ndarray, mkt_ret: np.ndarray) -> dict
     np.fill_diagonal(mask_sparse, 0)
 
     topo_specs = [
-        ("dense_maxent", "Dense MaxEnt RAS (100%)", mask_dense),
-        ("medium_50", "Medium Density RAS (~52%)", mask_med),
-        ("sparse_core_periph", "Sparse Core-Periphery RAS (~27%)", mask_sparse),
+        ("dense_maxent", "Dense MaxEnt RAS (100.0%)", mask_dense),
+        ("medium_65", "Medium Density RAS (64.5%)", mask_med),
+        ("sparse_core_periph", "Sparse Core-Periphery RAS (26.3%)", mask_sparse),
     ]
 
     pi_t_list = []
@@ -382,18 +410,16 @@ def build_fdic_and_interbank(banks_ret: np.ndarray, mkt_ret: np.ndarray) -> dict
 
     pi_t_all = np.stack(pi_t_list, axis=0)  # (3, 50, 50)
 
-    # Construct 10,000 deterministic stress shock scenarios (M_scen = 10000, exact multiple of 8):
-    # Mix of realistic systemic banking stress regimes:
-    #   - 0..499   (500):  Single-bank idiosyncratic failure sweep (10 severity levels x 50 banks)
-    #   - 500..1499 (1000): Top-10 G-SIB simultaneous dual/triple shocks + macro drawdown
-    #   - 1500..9999 (8500): Correlated fat-tail Student-t (df=4) macro + idiosyncratic asset shocks
-    #                        calibrated so shocks span mild stress through severe GFC-scale crises.
+    # Construct 10,000 stylized synthetic stress shock scenarios (M_scen = 10000, exact multiple of 8):
+    #   - 0..499    (500):  Single-bank idiosyncratic failure sweep (10 severity levels x 50 banks)
+    #   - 500..1499 (1000): Systemic macro haircut (4%-14%) + targeted triple shock among top-15 banks
+    #   - 1500..9999 (8500): One-factor Student-t(df=4) correlated macro + idiosyncratic asset shocks
     rng = np.random.default_rng(20261224)
     m_scen = 10000
     shocks = np.zeros((m_scen, n), dtype=np.float64)
     non_ib_assets = np.maximum(assets - c_claims, 1.0)
 
-    # Regime A (0..499): Single-bank severe loss sweeps (1.0x to 2.8x Tier 1 + interbank shortfall)
+    # Regime A (0..499): Single-bank severe loss sweeps (1.10x to 3.35x of (Tier 1 + 0.35*p_bar))
     idx = 0
     for sev_idx in range(10):
         mult = 1.1 + 0.25 * sev_idx
@@ -401,7 +427,7 @@ def build_fdic_and_interbank(banks_ret: np.ndarray, mkt_ret: np.ndarray) -> dict
             shocks[idx, b] = mult * (tier1[b] + 0.35 * p_bar[b])
             idx += 1
 
-    # Regime B (500..1499): Systemic macro asset write-down (4% to 14%) + targeted top-15 stress
+    # Regime B (500..1499): Systemic macro asset write-down (4% to 14%) + 3 targeted top-15 shocks (0.8x-1.6x Tier 1)
     for s in range(500, 1500):
         macro_haircut = rng.uniform(0.04, 0.14)
         shocks[s] = macro_haircut * non_ib_assets
@@ -409,14 +435,13 @@ def build_fdic_and_interbank(banks_ret: np.ndarray, mkt_ret: np.ndarray) -> dict
         for hb in hit_banks:
             shocks[s, hb] += rng.uniform(0.8, 1.6) * tier1[hb]
 
-    # Regime C (1500..9999): One-factor Student-t(df=4) asset-loss model (Vasicek-style systemic factor)
-    # Loss fraction = max(0, mu_loss + sigma_loss * (sqrt(rho)*Z_sys + sqrt(1-rho)*Z_id)), rho = 0.55
+    # Regime C (1500..9999): One-factor Student-t(df=4) asset-loss model (rho = 0.55),
+    # thresholded at 0.5 std with loss fraction clipped to [0%, 22%] of non-interbank assets.
     n_c = m_scen - 1500
     z_sys = rng.standard_t(df=4.0, size=(n_c, 1)) / np.sqrt(2.0)  # unit variance
     z_id = rng.standard_t(df=4.0, size=(n_c, n)) / np.sqrt(2.0)
     rho = 0.55
     latent = np.sqrt(rho) * z_sys + np.sqrt(1.0 - rho) * z_id
-    # Only tail losses above 0.8 std generate asset write-downs (3% to 18% of non-IB assets)
     loss_frac = np.clip(0.055 * np.maximum(0.0, latent - 0.5), 0.0, 0.22)
     shocks[1500:] = loss_frac * non_ib_assets[None, :]
 
@@ -429,8 +454,13 @@ def build_fdic_and_interbank(banks_ret: np.ndarray, mkt_ret: np.ndarray) -> dict
         "liab": liab,
         "bank_beta": bank_beta,
         "sector_bank_beta": sector_bank_beta,
+        "srisk_beta_cutoff_date": cutoff_last_date,
+        "srisk_beta_obs": int(np.sum(q3_mask)),
         "p_bar": p_bar,
         "c_claims": c_claims,
+        "claims_raw_total_m": claims_raw_total,
+        "claims_scale_factor": claims_scale,
+        "negative_e_base_banks": neg_e_base_banks,
         "e_base": e_base,
         "Pi_T": pi_t_all,
         "shocks": shocks,
@@ -461,32 +491,12 @@ def write_input_binary(panel: dict[str, object], fdic: dict[str, object], b_reps
     srisk_k = 0.08
     srisk_d = 0.40
 
-    header = struct.pack(
-        "<8sIIIIIIIIIIIdddd",
-        MAGIC,
-        VERSION,
-        0,  # flags = 0 (full compute)
-        t_obs,
-        p_cols,
-        s_sec,
-        b_reps,
-        n_banks,
-        k_topos,
-        m_scen,
-        block_len,
-        0,  # reserved padding to align doubles to 48? Wait: 8 + 11*4 = 52 -> check alignment!
-        tau1,
-        tau2,
-        srisk_k,
-        srisk_d,
-    )
-    # Wait: struct '<8s11I4d' = 8 + 44 + 32 = 84 bytes! Let's make it exact 80 bytes:
-    # 8 + 10*4 = 48 bytes + 4*8 = 32 bytes = 80 bytes (exact 16-byte NEON aligned!).
+    # 80-byte little-endian header: 8 + 10*4 = 48 bytes + 4*8 = 32 bytes (16-byte NEON aligned)
     header = struct.pack(
         "<8sIIIIIIIIIIdddd",
         MAGIC,
         VERSION,
-        0,  # flags
+        0,  # flags = 0 (full compute)
         t_obs,
         p_cols,
         s_sec,
@@ -547,7 +557,12 @@ def write_input_binary(panel: dict[str, object], fdic: dict[str, object], b_reps
         "state_names": panel["state_names"],
         "fdic_repdte": FDIC_REPDTE,
         "sector_bank_beta": round(float(fdic["sector_bank_beta"]), 6),
+        "srisk_beta_cutoff_date": str(fdic["srisk_beta_cutoff_date"]),
+        "srisk_beta_obs": int(fdic["srisk_beta_obs"]),
         "interbank_pool_usd_m": round(float(fdic["pool_total_m"]), 2),
+        "interbank_claims_raw_usd_m": round(float(fdic["claims_raw_total_m"]), 2),
+        "interbank_claims_scale_factor": round(float(fdic["claims_scale_factor"]), 6),
+        "negative_e_base_banks": fdic["negative_e_base_banks"],
         "topologies": fdic["topo_stats"],
         "banks": [
             {
@@ -575,7 +590,7 @@ def write_input_binary(panel: dict[str, object], fdic: dict[str, object], b_reps
 
 def main() -> None:
     panel = build_weekly_panel()
-    fdic = build_fdic_and_interbank(panel["X_sec"][0], panel["Mkt"])
+    fdic = build_fdic_and_interbank(panel["X_sec"][0], panel["Mkt"], panel["dates"])
     write_input_binary(panel, fdic)
 
 

@@ -96,7 +96,7 @@ def qr_frisch_newton(
     tau: float,
     weights: np.ndarray | None = None,
     tol: float = 1e-12,
-    max_iter: int = 80,
+    max_iter: int = 160,
 ) -> np.ndarray:
     """Exact Mehrotra Predictor-Corrector Frisch-Newton Primal-Dual IPM for weighted Quantile Regression.
 
@@ -125,6 +125,7 @@ def qr_frisch_newton(
     rhs_b = (1.0 - tau) * (x_mat.T @ w_cap)
     n_act = float(np.sum(active))
 
+    converged = False
     for _ in range(max_iter):
         # Complementarity gap and residuals
         gap = float(np.dot(d, z) + np.dot(s, w))
@@ -135,17 +136,29 @@ def qr_frisch_newton(
         norm_p = float(np.linalg.norm(r_p))
         norm_d = float(np.linalg.norm(r_d))
         if gap < tol * max(1.0, float(np.dot(w_cap, np.abs(y_vec)))) and norm_p < 1e-10 and norm_d < 1e-10:
+            converged = True
             break
 
         # Diagonal scaling Q = 1 / (z/d + w/s) = (d * s) / (s*z + d*w)
         denom = s * z + d * w
         q_diag = np.where(active, (d * s) / np.maximum(denom, 1e-300), 0.0)
 
-        # Normal equations matrix H = X^T Q X (symmetric positive definite)
+        # Normal equations matrix H = X^T Q X (unregularized Cholesky first, then adaptive fallback)
         h_mat = (x_mat.T * q_diag[None, :]) @ x_mat
-        diag_max = float(np.max(np.diag(h_mat)))
-        h_mat.flat[:: p_cols + 1] += max(1e-14 * diag_max, 1e-15)
-        chol = np.linalg.cholesky(h_mat)
+        diag_max = max(1.0, float(np.max(np.diag(h_mat))))
+        chol = None
+        reg = 0.0
+        for attempt in range(8):
+            try:
+                h_try = h_mat.copy()
+                if reg > 0.0:
+                    h_try.flat[:: p_cols + 1] += reg
+                chol = np.linalg.cholesky(h_try)
+                break
+            except np.linalg.LinAlgError:
+                reg = (1e-15 * diag_max) if attempt == 0 else (reg * 100.0)
+        if chol is None:
+            raise RuntimeError("QR Frisch-Newton Cholesky factorization failed")
 
         def solve_h(vec: np.ndarray, chol_mat: np.ndarray = chol) -> np.ndarray:
             y_tmp = np.linalg.solve(chol_mat, vec)
@@ -235,23 +248,34 @@ def qr_frisch_newton(
         z = np.where(active, z + step_d * dz, 0.0)
         w = np.where(active, w + step_d * dw, 0.0)
 
+    if not converged:
+        raise RuntimeError(f"QR Frisch-Newton failed to converge within {max_iter} iterations")
     return beta
 
 
-def qr_scipy_highs(x_mat: np.ndarray, y_vec: np.ndarray, tau: float) -> np.ndarray:
-    """Exact LP reference via SciPy HiGHS (dual formulation)."""
-    t_obs, p_cols = x_mat.shape
+def qr_scipy_highs(
+    x_mat: np.ndarray,
+    y_vec: np.ndarray,
+    tau: float,
+    weights: np.ndarray | None = None,
+) -> np.ndarray:
+    """Exact LP reference via SciPy HiGHS (weighted or unweighted dual formulation)."""
+    if weights is None:
+        b_eq = (1.0 - tau) * np.sum(x_mat, axis=0)
+        bounds: object = (0.0, 1.0)
+    else:
+        w = weights.astype(np.float64)
+        b_eq = (1.0 - tau) * (x_mat.T @ w)
+        bounds = [(0.0, float(wi)) for wi in w]
     res = linprog(
         c=-y_vec,
         A_eq=x_mat.T,
-        b_eq=(1.0 - tau) * np.sum(x_mat, axis=0),
-        bounds=(0.0, 1.0),
+        b_eq=b_eq,
+        bounds=bounds,
         method="highs",
     )
     if not res.success:
         raise RuntimeError(f"HiGHS LP failed: {res.message}")
-    # Dual of the dual (marginal equality multipliers) gives -beta or +beta
-    # Specifically max y^T d s.t. X^T d = b => min -y^T d s.t. X^T d = b => eqlin.marginals = -beta
     return -res.eqlin.marginals
 
 
@@ -260,18 +284,22 @@ def eisenberg_noe_clear(
     p_bar: np.ndarray,
     e_vec: np.ndarray,
     tol: float = 1e-12,
-    max_iter: int = 200,
+    max_iter: int = 500,
 ) -> tuple[np.ndarray, int]:
-    """Exact Eisenberg-Noe (2001) Picard / Fictitious Default clearing fixed-point."""
+    """Exact Eisenberg-Noe (2001) Picard clearing fixed-point (fail-closed on non-convergence)."""
     p = p_bar.copy()
     iters = 0
+    converged = False
     for iters in range(1, max_iter + 1):
         inflow = pi_t @ p
         p_new = np.minimum(p_bar, np.maximum(0.0, inflow + e_vec))
         if float(np.max(np.abs(p_new - p))) <= tol:
             p = p_new
+            converged = True
             break
         p = p_new
+    if not converged:
+        raise RuntimeError(f"Eisenberg-Noe Picard clearing failed to converge within {max_iter} iterations")
     return p, iters
 
 

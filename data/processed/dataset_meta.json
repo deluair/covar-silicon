@@ -1954,12 +1954,33 @@
     "RlEstEx_lag"
   ],
   "fdic_repdte": "20260930",
-  "sector_bank_beta": 1.199043,
+  "sector_bank_beta": 1.199923,
+  "srisk_beta_cutoff_date": "2026-09-25",
+  "srisk_beta_obs": 1914,
   "interbank_pool_usd_m": 1657388.37,
+  "interbank_claims_raw_usd_m": 2931123.66,
+  "interbank_claims_scale_factor": 0.565445,
+  "negative_e_base_banks": [
+    {
+      "name": "STATE STREET BANK&TRUST CO",
+      "cert": 14,
+      "e_base_usd_b": -48.41
+    },
+    {
+      "name": "BANK OF NEW YORK MELLON",
+      "cert": 639,
+      "e_base_usd_b": -49.79
+    },
+    {
+      "name": "NORTHERN TRUST CO",
+      "cert": 913,
+      "e_base_usd_b": -3.06
+    }
+  ],
   "topologies": [
     {
       "key": "dense_maxent",
-      "label": "Dense MaxEnt RAS (100%)",
+      "label": "Dense MaxEnt RAS (100.0%)",
       "active_links": 2450,
       "density": 1.0,
       "mean_row_hhi": 0.1674,
@@ -1967,8 +1988,8 @@
       "ras_iters": 17
     },
     {
-      "key": "medium_50",
-      "label": "Medium Density RAS (~52%)",
+      "key": "medium_65",
+      "label": "Medium Density RAS (64.5%)",
       "active_links": 1580,
       "density": 0.6449,
       "mean_row_hhi": 0.184,
@@ -1977,7 +1998,7 @@
     },
     {
       "key": "sparse_core_periph",
-      "label": "Sparse Core-Periphery RAS (~27%)",
+      "label": "Sparse Core-Periphery RAS (26.3%)",
       "active_links": 644,
       "density": 0.2629,
       "mean_row_hhi": 0.26,
@@ -1996,7 +2017,7 @@
       "liab_m": 3843018.0,
       "p_bar_m": 540767.0,
       "c_claims_m": 415321.97,
-      "beta_proxy": 1.2901
+      "beta_proxy": 1.2911
     },
     {
       "rank": 2,
@@ -2008,7 +2029,7 @@
       "liab_m": 2420826.0,
       "p_bar_m": 194661.0,
       "c_claims_m": 151407.43,
-      "beta_proxy": 1.2187
+      "beta_proxy": 1.2196
     },
     {
       "rank": 3,
@@ -2020,7 +2041,7 @@
       "liab_m": 1849038.0,
       "p_bar_m": 133859.0,
       "c_claims_m": 256072.95,
-      "beta_proxy": 1.2537
+      "beta_proxy": 1.2546
     },
     {
       "rank": 4,
@@ -2032,7 +2053,7 @@
       "liab_m": 1753293.0,
       "p_bar_m": 109295.0,
       "c_claims_m": 144580.25,
-      "beta_proxy": 1.2525
+      "beta_proxy": 1.2535
     },
     {
       "rank": 5,
@@ -2044,7 +2065,7 @@
       "liab_m": 734231.0,
       "p_bar_m": 103256.0,
       "c_claims_m": 91313.67,
-      "beta_proxy": 1.3717
+      "beta_proxy": 1.3727
     },
     {
       "rank": 6,
@@ -2056,7 +2077,7 @@
       "liab_m": 617501.95,
       "p_bar_m": 44210.94,
       "c_claims_m": 27628.38,
-      "beta_proxy": 1.1558
+      "beta_proxy": 1.1567
     },
     {
       "rank": 7,
@@ -2068,7 +2089,7 @@
       "liab_m": 568776.0,
       "p_bar_m": 21851.0,
       "c_claims_m": 26517.66,
-      "beta_proxy": 0.9714
+      "beta_proxy": 0.9721
     },
     {
       "rank": 8,
@@ -2080,7 +2101,7 @@
       "liab_m": 560694.0,
       "p_bar_m": 65512.0,
       "c_claims_m": 18664.2,
-      "beta_proxy": 1.1565
+      "beta_proxy": 1.1574
     },
     {
       "rank": 9,
@@ -2092,7 +2113,7 @@
       "liab_m": 485734.0,
       "p_bar_m": 47749.0,
       "c_claims_m": 26254.16,
-      "beta_proxy": 1.0896
+      "beta_proxy": 1.0904
     },
     {
       "rank": 10,
@@ -2104,7 +2125,7 @@
       "liab_m": 388858.0,
       "p_bar_m": 52786.0,
       "c_claims_m": 70400.13,
-      "beta_proxy": 1.1738
+      "beta_proxy": 1.1747
     },
     {
       "rank": 11,
@@ -2116,7 +2137,7 @@
       "liab_m": 368646.0,
       "p_bar_m": 15993.0,
       "c_claims_m": 84716.06,
-      "beta_proxy": 1.3507
+      "beta_proxy": 1.3517
     },
     {
       "rank": 12,
@@ -2128,7 +2149,7 @@
       "liab_m": 364379.0,
       "p_bar_m": 13469.0,
       "c_claims_m": 84842.72,
-      "beta_proxy": 1.3497
+      "beta_proxy": 1.3507
     },
     {
       "rank": 13,
@@ -2140,7 +2161,7 @@
       "liab_m": 296645.38,
       "p_bar_m": 17081.56,
       "c_claims_m": 13247.58,
-      "beta_proxy": 1.0034
+      "beta_proxy": 1.0042
     },
     {
       "rank": 14,
@@ -2152,7 +2173,7 @@
       "liab_m": 263980.0,
       "p_bar_m": 7904.0,
       "c_claims_m": 11624.41,
-      "beta_proxy": 1.0451
+      "beta_proxy": 1.0458
     },
     {
       "rank": 15,
@@ -2164,7 +2185,7 @@
       "liab_m": 253795.32,
       "p_bar_m": 16942.12,
       "c_claims_m": 10640.51,
-      "beta_proxy": 1.0679
+      "beta_proxy": 1.0686
     },
     {
       "rank": 16,
@@ -2176,7 +2197,7 @@
       "liab_m": 241241.0,
       "p_bar_m": 14717.0,
       "c_claims_m": 13678.11,
-      "beta_proxy": 1.4025
+      "beta_proxy": 1.4035
     },
     {
       "rank": 17,
@@ -2188,7 +2209,7 @@
       "liab_m": 216234.92,
       "p_bar_m": 23408.38,
       "c_claims_m": 13268.4,
-      "beta_proxy": 0.9529
+      "beta_proxy": 0.9536
     },
     {
       "rank": 18,
@@ -2200,7 +2221,7 @@
       "liab_m": 229197.0,
       "p_bar_m": 7904.0,
       "c_claims_m": 8448.31,
-      "beta_proxy": 1.3647
+      "beta_proxy": 1.3657
     },
     {
       "rank": 19,
@@ -2212,7 +2233,7 @@
       "liab_m": 217614.0,
       "p_bar_m": 21839.0,
       "c_claims_m": 10750.8,
-      "beta_proxy": 1.1728
+      "beta_proxy": 1.1736
     },
     {
       "rank": 20,
@@ -2224,7 +2245,7 @@
       "liab_m": 208244.54,
       "p_bar_m": 13873.42,
       "c_claims_m": 7530.89,
-      "beta_proxy": 1.1039
+      "beta_proxy": 1.1047
     },
     {
       "rank": 21,
@@ -2236,7 +2257,7 @@
       "liab_m": 192307.0,
       "p_bar_m": 14572.0,
       "c_claims_m": 9083.87,
-      "beta_proxy": 1.0251
+      "beta_proxy": 1.0258
     },
     {
       "rank": 22,
@@ -2248,7 +2269,7 @@
       "liab_m": 193553.88,
       "p_bar_m": 12177.1,
       "c_claims_m": 20782.53,
-      "beta_proxy": 1.2127
+      "beta_proxy": 1.2136
     },
     {
       "rank": 23,
@@ -2260,7 +2281,7 @@
       "liab_m": 177675.31,
       "p_bar_m": 14494.85,
       "c_claims_m": 13994.26,
-      "beta_proxy": 1.0119
+      "beta_proxy": 1.0126
     },
     {
       "rank": 24,
@@ -2272,7 +2293,7 @@
       "liab_m": 176932.0,
       "p_bar_m": 14828.0,
       "c_claims_m": 4251.01,
-      "beta_proxy": 1.3023
+      "beta_proxy": 1.3033
     },
     {
       "rank": 25,
@@ -2284,7 +2305,7 @@
       "liab_m": 172897.32,
       "p_bar_m": 9143.46,
       "c_claims_m": 8191.52,
-      "beta_proxy": 1.2073
+      "beta_proxy": 1.2082
     },
     {
       "rank": 26,
@@ -2296,7 +2317,7 @@
       "liab_m": 154430.78,
       "p_bar_m": 12384.63,
       "c_claims_m": 26129.19,
-      "beta_proxy": 1.3777
+      "beta_proxy": 1.3787
     },
     {
       "rank": 27,
@@ -2308,7 +2329,7 @@
       "liab_m": 146962.19,
       "p_bar_m": 6341.16,
       "c_claims_m": 9108.1,
-      "beta_proxy": 1.1469
+      "beta_proxy": 1.1478
     },
     {
       "rank": 28,
@@ -2320,7 +2341,7 @@
       "liab_m": 144260.0,
       "p_bar_m": 8293.0,
       "c_claims_m": 6603.26,
-      "beta_proxy": 1.1227
+      "beta_proxy": 1.1235
     },
     {
       "rank": 29,
@@ -2332,7 +2353,7 @@
       "liab_m": 115531.25,
       "p_bar_m": 8627.27,
       "c_claims_m": 4044.27,
-      "beta_proxy": 1.0761
+      "beta_proxy": 1.0769
     },
     {
       "rank": 30,
@@ -2344,7 +2365,7 @@
       "liab_m": 118016.99,
       "p_bar_m": 5891.93,
       "c_claims_m": 10902.59,
-      "beta_proxy": 1.348
+      "beta_proxy": 1.349
     },
     {
       "rank": 31,
@@ -2356,7 +2377,7 @@
       "liab_m": 101076.0,
       "p_bar_m": 10113.0,
       "c_claims_m": 8602.68,
-      "beta_proxy": 1.0148
+      "beta_proxy": 1.0155
     },
     {
       "rank": 32,
@@ -2368,7 +2389,7 @@
       "liab_m": 98132.0,
       "p_bar_m": 5357.0,
       "c_claims_m": 5914.55,
-      "beta_proxy": 1.5486
+      "beta_proxy": 1.5497
     },
     {
       "rank": 33,
@@ -2380,7 +2401,7 @@
       "liab_m": 90696.72,
       "p_bar_m": 3114.72,
       "c_claims_m": 4532.64,
-      "beta_proxy": 1.0999
+      "beta_proxy": 1.1007
     },
     {
       "rank": 34,
@@ -2392,7 +2413,7 @@
       "liab_m": 89904.82,
       "p_bar_m": 6048.34,
       "c_claims_m": 3012.55,
-      "beta_proxy": 1.2725
+      "beta_proxy": 1.2734
     },
     {
       "rank": 35,
@@ -2404,7 +2425,7 @@
       "liab_m": 83235.95,
       "p_bar_m": 2582.27,
       "c_claims_m": 3107.24,
-      "beta_proxy": 1.2507
+      "beta_proxy": 1.2517
     },
     {
       "rank": 36,
@@ -2416,7 +2437,7 @@
       "liab_m": 79767.78,
       "p_bar_m": 10488.12,
       "c_claims_m": 2287.8,
-      "beta_proxy": 1.2296
+      "beta_proxy": 1.2305
     },
     {
       "rank": 37,
@@ -2428,7 +2449,7 @@
       "liab_m": 77611.81,
       "p_bar_m": 4622.81,
       "c_claims_m": 2701.16,
-      "beta_proxy": 1.1926
+      "beta_proxy": 1.1935
     },
     {
       "rank": 38,
@@ -2440,7 +2461,7 @@
       "liab_m": 75078.59,
       "p_bar_m": 2977.57,
       "c_claims_m": 2167.89,
-      "beta_proxy": 1.1146
+      "beta_proxy": 1.1154
     },
     {
       "rank": 39,
@@ -2452,7 +2473,7 @@
       "liab_m": 65968.54,
       "p_bar_m": 6467.74,
       "c_claims_m": 947.07,
-      "beta_proxy": 1.0982
+      "beta_proxy": 1.099
     },
     {
       "rank": 40,
@@ -2464,7 +2485,7 @@
       "liab_m": 64748.36,
       "p_bar_m": 3237.31,
       "c_claims_m": 3360.19,
-      "beta_proxy": 1.1213
+      "beta_proxy": 1.1222
     },
     {
       "rank": 41,
@@ -2476,7 +2497,7 @@
       "liab_m": 60735.33,
       "p_bar_m": 798.99,
       "c_claims_m": 1624.3,
-      "beta_proxy": 0.9851
+      "beta_proxy": 0.9858
     },
     {
       "rank": 42,
@@ -2488,7 +2509,7 @@
       "liab_m": 56785.88,
       "p_bar_m": 2879.46,
       "c_claims_m": 5435.9,
-      "beta_proxy": 0.8871
+      "beta_proxy": 0.8878
     },
     {
       "rank": 43,
@@ -2500,7 +2521,7 @@
       "liab_m": 58959.35,
       "p_bar_m": 2014.55,
       "c_claims_m": 620.09,
-      "beta_proxy": 1.0291
+      "beta_proxy": 1.0298
     },
     {
       "rank": 44,
@@ -2512,7 +2533,7 @@
       "liab_m": 57747.51,
       "p_bar_m": 3468.99,
       "c_claims_m": 982.23,
-      "beta_proxy": 1.0808
+      "beta_proxy": 1.0816
     },
     {
       "rank": 45,
@@ -2524,7 +2545,7 @@
       "liab_m": 55430.25,
       "p_bar_m": 2053.32,
       "c_claims_m": 2095.41,
-      "beta_proxy": 1.0179
+      "beta_proxy": 1.0187
     },
     {
       "rank": 46,
@@ -2536,7 +2557,7 @@
       "liab_m": 58119.0,
       "p_bar_m": 74.0,
       "c_claims_m": 2448.38,
-      "beta_proxy": 1.4694
+      "beta_proxy": 1.4705
     },
     {
       "rank": 47,
@@ -2548,7 +2569,7 @@
       "liab_m": 50636.95,
       "p_bar_m": 5136.89,
       "c_claims_m": 4025.61,
-      "beta_proxy": 1.3477
+      "beta_proxy": 1.3487
     },
     {
       "rank": 48,
@@ -2560,7 +2581,7 @@
       "liab_m": 44611.52,
       "p_bar_m": 2604.76,
       "c_claims_m": 1337.43,
-      "beta_proxy": 0.8686
+      "beta_proxy": 0.8692
     },
     {
       "rank": 49,
@@ -2572,7 +2593,7 @@
       "liab_m": 48330.17,
       "p_bar_m": 5639.03,
       "c_claims_m": 762.44,
-      "beta_proxy": 1.127
+      "beta_proxy": 1.1278
     },
     {
       "rank": 50,
@@ -2584,7 +2605,7 @@
       "liab_m": 45093.09,
       "p_bar_m": 3877.65,
       "c_claims_m": 1423.62,
-      "beta_proxy": 1.0021
+      "beta_proxy": 1.0029
     }
   ]
 }

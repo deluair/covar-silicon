@@ -212,14 +212,33 @@ def audit_binary(bin_path: Path) -> dict[str, int]:
         raise RuntimeError("Empty disassembly")
 
     bad_x18 = [ln for ln in insn_lines if re.search(r"\b[xw]18\b", ln)]
-    bad_udf = [ln for ln in insn_lines if re.search(r"\b(udf|<unknown>)\b", ln)]
+    bad_udf = [ln for ln in insn_lines if re.search(r"\budf\b|<unknown>", ln)]
+    bad_sp_xzr = [
+        ln
+        for ln in insn_lines
+        if re.search(r"\[[xw]zr\b", ln)
+        or re.search(r"\b(ldr|str|ldp|stp)\s+sp\b", ln)
+        or re.search(r"\b(and|orr|eor|mul|udiv|sdiv|lsl|lsr|asr|br|blr)\s+.*\bsp\b", ln)
+    ]
     if bad_x18:
         raise RuntimeError(f"Forbidden x18/w18 register use found ({len(bad_x18)}): {bad_x18[:3]}")
     if bad_udf:
         raise RuntimeError(f"Forbidden udf/<unknown> found ({len(bad_udf)}): {bad_udf[:3]}")
+    if bad_sp_xzr:
+        raise RuntimeError(f"Suspicious SP/XZR misuse found ({len(bad_sp_xzr)}): {bad_sp_xzr[:3]}")
 
-    neon_count = sum(1 for ln in insn_lines if re.search(r"\b(v\d+\.(2d|16b|d\[)|q\d+)\b", ln))
-    return {"bytes": size, "total_insns": len(insn_lines), "neon_insns": neon_count}
+    # Apple objdump puts vector arrangement on the mnemonic (e.g. `fmla.2d v16, v0, v4[0]`)
+    # and uses `q0..q31` for 128-bit NEON loads/stores (`ldp q0, q1, ...`).
+    neon_arith = sum(1 for ln in insn_lines if re.search(r"\.(2d|16b|4s|2s|8b|8h|4h)\b|\bv\d+\.", ln))
+    neon_q_ldst = sum(1 for ln in insn_lines if re.search(r"\bq\d+\b", ln))
+    neon_total = sum(1 for ln in insn_lines if re.search(r"\.(2d|16b|4s|2s|8b|8h|4h)\b|\bv\d+\.|\bq\d+\b", ln))
+    return {
+        "bytes": size,
+        "total_insns": len(insn_lines),
+        "neon_arith_insns": neon_arith,
+        "neon_q_ldst_insns": neon_q_ldst,
+        "neon_insns": neon_total,
+    }
 
 
 def main() -> int:
@@ -236,8 +255,9 @@ def main() -> int:
     stats = audit_binary(OUT_BIN)
     print(
         f"[ok] Emitted {OUT_BIN.relative_to(ROOT)}: {stats['bytes']:,} B "
-        f"(<= 65,536 B), {stats['total_insns']} insns, {stats['neon_insns']} NEON vector insns, "
-        f"nm -u empty, otool -L empty, codesign valid, 0 x18, 0 udf"
+        f"(<= 65,536 B), {stats['total_insns']} insns, "
+        f"{stats['neon_insns']} NEON insns ({stats['neon_arith_insns']} vector arith + {stats['neon_q_ldst_insns']} Q-ld/st), "
+        f"nm -u empty, otool -L empty, codesign valid, 0 x18, 0 udf/<unknown>, 0 sp/xzr issues"
     )
     return 0
 

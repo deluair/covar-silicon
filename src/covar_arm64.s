@@ -279,37 +279,7 @@ Largs_ok:
     b.gt    Lerr_fstat_in
     str     x4, [x28, #CTX_IN_SIZE]
 
-    /* 3. open(argv[2], O_WRONLY | O_CREAT, 0644) — NO O_TRUNC! */
-    ldr     x0, [x19, #16]
-    mov     x1, #O_WRONLY_CREAT
-    mov     x2, #0644
-    mov     x16, #SYS_OPEN
-    svc     #0x80
-    b.cs    Lerr_open_out
-    str     x0, [x28, #CTX_OUT_FD]
-    mov     x21, x0          /* x21 = out_fd */
-
-    /* 4. fstat64(out_fd, &st_out) — fail-closed */
-    mov     x0, x21
-    add     x1, x28, #CTX_ST_OUT
-    mov     x16, #SYS_FSTAT64
-    svc     #0x80
-    b.cs    Lerr_fstat_out
-
-    /* 5. TOCTOU-free aliasing guard: compare (st_dev, st_ino) */
-    add     x2, x28, #CTX_ST_IN
-    add     x3, x28, #CTX_ST_OUT
-    ldr     w4, [x2, #STAT_ST_DEV]
-    ldr     w5, [x3, #STAT_ST_DEV]
-    cmp     w4, w5
-    b.ne    Lno_alias
-    ldr     x4, [x2, #STAT_ST_INO]
-    ldr     x5, [x3, #STAT_ST_INO]
-    cmp     x4, x5
-    b.eq    Lerr_alias
-
-Lno_alias:
-    /* 6. mmap private anonymous buffer for input copy */
+    /* 3. mmap private anonymous buffer for input copy (defer opening output until AFTER input validation!) */
     ldr     x4, [x28, #CTX_IN_SIZE]
     mov     x6, #16383
     add     x5, x4, x6
@@ -328,7 +298,7 @@ Lno_alias:
     str     x0, [x28, #CTX_IN_BUF]
     mov     x22, x0          /* x22 = in_buf */
 
-    /* 7. read() loop into private anonymous buffer */
+    /* 4. read() loop into private anonymous buffer */
     ldr     x23, [x28, #CTX_IN_SIZE]   /* remaining bytes */
     mov     x24, x22                   /* cur ptr */
 Lread_loop:
@@ -349,10 +319,11 @@ Lread_err_chk:
     b       Lerr_read
 
 Lread_done:
-    /* Close input fd now that private copy is complete */
+    /* 5. Close input fd and strictly check SYS_CLOSE return code */
     mov     x0, x20
     mov     x16, #SYS_CLOSE
     svc     #0x80
+    b.cs    Lerr_close
     mov     x2, #-1
     str     x2, [x28, #CTX_IN_FD]
 
@@ -642,8 +613,10 @@ Lchk_pi_k_next:
     add     x7, x7, #1
     b       Lchk_pi_k
 Lchk_pi_ok:
+    /* 10. Open output ONLY after full input validation & enforce TOCTOU-free (st_dev, st_ino) guard */
+    bl      Lopen_and_check_out
 
-    /* 10. Allocate & pre-touch output buffer */
+    /* 11. Allocate & pre-touch output buffer */
     ldr     x1, [x28, #CTX_T]
     ldr     x2, [x28, #CTX_P]
     ldr     x3, [x28, #CTX_S]
@@ -937,6 +910,7 @@ Ls1_sec_loop:
     add     x6, x6, x7, lsl #3
     ldr     d0, [x28, #CTX_TAU1]
     bl      Lqr_frisch_newton
+    cbz     x0, Lerr_out_nonfin
 
     /* VaR at tau2 */
     ldr     x0, [x28, #CTX_X_COL]
@@ -950,6 +924,7 @@ Ls1_sec_loop:
     add     x6, x6, x7, lsl #3
     ldr     d0, [x28, #CTX_TAU2]
     bl      Lqr_frisch_newton
+    cbz     x0, Lerr_out_nonfin
 
     /* VaR at 0.50 */
     ldr     x0, [x28, #CTX_X_COL]
@@ -963,6 +938,7 @@ Ls1_sec_loop:
     add     x6, x6, x7, lsl #3
     ldr     d0, [x27, #C_HALF]
     bl      Lqr_frisch_newton
+    cbz     x0, Lerr_out_nonfin
 
     /* Copy xi_sec into X_col[P] */
     ldr     x0, [x28, #CTX_X_COL]
@@ -990,6 +966,7 @@ Lcp_xi_done:
     add     x6, x6, x7, lsl #3
     ldr     d0, [x28, #CTX_TAU1]
     bl      Lqr_frisch_newton
+    cbz     x0, Lerr_out_nonfin
 
     /* CoVaR at tau2 (P+1 cols) */
     ldr     x0, [x28, #CTX_X_COL]
@@ -1003,6 +980,7 @@ Lcp_xi_done:
     add     x6, x6, x7, lsl #3
     ldr     d0, [x28, #CTX_TAU2]
     bl      Lqr_frisch_newton
+    cbz     x0, Lerr_out_nonfin
 
     /* Evaluate time-varying var_q1, var_q2, dcovar_q1, dcovar_q2 */
     ldr     x0, [x28, #CTX_O_BV1]
@@ -1245,6 +1223,7 @@ Lboot_cxi_done:
     mov     x6, sp
     ldr     d0, [x28, #CTX_TAU1]
     bl      Lqr_frisch_newton
+    cbz     x0, Lerr_out_nonfin
 
     /* VaR 0.50 -> sp+128 */
     ldr     x0, [x28, #CTX_X_COL]
@@ -1256,6 +1235,7 @@ Lboot_cxi_done:
     add     x6, sp, #128
     ldr     d0, [x27, #C_HALF]
     bl      Lqr_frisch_newton
+    cbz     x0, Lerr_out_nonfin
 
     /* CoVaR tau1 -> sp+256 (P+1 cols) */
     ldr     x0, [x28, #CTX_X_COL]
@@ -1268,6 +1248,7 @@ Lboot_cxi_done:
     add     x6, sp, #256
     ldr     d0, [x28, #CTX_TAU1]
     bl      Lqr_frisch_newton
+    cbz     x0, Lerr_out_nonfin
 
     /* Store boot_beta_sys and boot_dcovar */
     ldr     x5, [x28, #CTX_P]
@@ -1356,6 +1337,7 @@ Lsrisk_done:
      * Stage 4: Eisenberg-Noe Interbank Clearing (4x8 FP64 NEON Microkernel)
      * ======================================================================== */
     bl      Leisenberg_noe_4x8
+    cbz     x0, Lerr_out_nonfin
 
     isb
     mrs     x26, cntvct_el0      /* x26 = t_end */
@@ -1418,6 +1400,8 @@ Lmp_dom:
     sub     x1, x1, #1
     b       Lmp_dom
 Lmp_dom_ok:
+    /* Open output ONLY after probe input validation & enforce TOCTOU-free (st_dev, st_ino) guard */
+    bl      Lopen_and_check_out
 
     /* Allocate output buffer: OH_SIZE + 2*N*8 */
     ldr     x1, [x28, #CTX_N]
@@ -1561,6 +1545,39 @@ Lerr_close:      mov x0, #EXIT_CLOSE
 Lsys_exit:
     mov     x16, #SYS_EXIT
     svc     #0x80
+
+/* ============================================================================
+ * Lopen_and_check_out: deferred open(argv[2], O_WRONLY|O_CREAT, 0644) + fstat64
+ * + TOCTOU-free (st_dev, st_ino) aliasing guard. Expects x19=argv, x28=ctx.
+ * ============================================================================ */
+Lopen_and_check_out:
+    ldr     x0, [x19, #16]
+    mov     x1, #O_WRONLY_CREAT
+    mov     x2, #0644
+    mov     x16, #SYS_OPEN
+    svc     #0x80
+    b.cs    Lerr_open_out
+    str     x0, [x28, #CTX_OUT_FD]
+    mov     x21, x0
+
+    mov     x0, x21
+    add     x1, x28, #CTX_ST_OUT
+    mov     x16, #SYS_FSTAT64
+    svc     #0x80
+    b.cs    Lerr_fstat_out
+
+    add     x2, x28, #CTX_ST_IN
+    add     x3, x28, #CTX_ST_OUT
+    ldr     w4, [x2, #STAT_ST_DEV]
+    ldr     w5, [x3, #STAT_ST_DEV]
+    cmp     w4, w5
+    b.ne    Lopen_out_ok
+    ldr     x4, [x2, #STAT_ST_INO]
+    ldr     x5, [x3, #STAT_ST_INO]
+    cmp     x4, x5
+    b.eq    Lerr_alias
+Lopen_out_ok:
+    ret
 
 /* ============================================================================
  * Lcheck_finite(ptr=x0, count=x1) -> x0 (1=all finite, 0=NaN/Inf found)
@@ -1770,10 +1787,13 @@ Lchol_dmax:
     add     x3, x3, #1
     b       Lchol_dmax
 Lchol_dmax_done:
+    /* Attempt 0 uses reg = 0.0 (unregularized Cholesky); retries use 1e-15 * diag_max * 100^(attempt-1) */
     ldr     d1, [x27, #C_1E_14]
-    fmul    d7, d0, d1          /* d7 = reg */
+    ldr     d2, [x27, #C_100]
+    fmul    d5, d0, d1          /* d5 = 1e-14 * diag_max */
     ldr     d6, [x27, #C_ZERO]
-    mov     x12, #0             /* attempt = 0..6 */
+    fmov    d7, xzr             /* d7 = reg = 0.0 on attempt 0 */
+    mov     x12, #0             /* attempt = 0..7 */
 
 Lchol_attempt:
     /* Zero L (p*p doubles) */
@@ -1836,10 +1856,18 @@ Lchol_i_next:
     b       Lchol_i
 
 Lchol_retry:
+    cbnz    x12, Lchol_retry_mul
+    /* First retry (attempt 0 -> 1): reg = 1e-15 * diag_max = d5 / 10 (or d5 * 0.1) */
+    ldr     d1, [x27, #C_100]
+    fsqrt   d1, d1              /* 10.0 */
+    fdiv    d7, d5, d1          /* 1e-15 * diag_max */
+    b       Lchol_retry_inc
+Lchol_retry_mul:
     ldr     d1, [x27, #C_100]
     fmul    d7, d7, d1
+Lchol_retry_inc:
     add     x12, x12, #1
-    cmp     x12, #7
+    cmp     x12, #8
     b.lo    Lchol_attempt
     mov     x0, #0
     ret
@@ -2687,6 +2715,7 @@ Lqr_ols_j_done:
     add     x1, sp, #QR_L
     mov     x2, x24
     bl      Lcholesky_factor
+    cbz     x0, Lqr_fail
     add     x0, sp, #QR_L
     add     x1, sp, #QR_RHS
     add     x2, sp, #QR_BETA
@@ -2763,11 +2792,11 @@ Lqr_init_dszw:
     b       Lqr_init_dszw
 
 Lqr_ipm_start:
-    /* Reuse x26 as iter = 0..79 (XQ_COL is always in [x28, #CTX_XQ_COL]) */
+    /* Reuse x26 as iter = 0..159 (fail-closed on iteration exhaustion) */
     mov     x26, #0
 Lqr_ipm_loop:
-    cmp     x26, #80
-    b.hs    Lqr_ipm_done
+    cmp     x26, #160
+    b.hs    Lqr_fail
 
     /* Step A: xb = X * beta (fused single-pass NEON) */
     mov     x0, x19
@@ -3052,6 +3081,7 @@ Lqr_not_conv:
     add     x1, sp, #QR_L
     mov     x2, x24
     bl      Lcholesky_factor
+    cbz     x0, Lqr_fail
     add     x0, sp, #QR_L
     add     x1, sp, #QR_RHS
     add     x2, sp, #QR_DB
@@ -3622,11 +3652,16 @@ Lqr_ipm_done:
     mov     x5, #0
 Lqr_copy_out:
     cmp     x5, x24
-    b.hs    Lqr_ret
+    b.hs    Lqr_ok
     ldr     d0, [x3, x5, lsl #3]
     str     d0, [x25, x5, lsl #3]
     add     x5, x5, #1
     b       Lqr_copy_out
+Lqr_ok:
+    mov     x0, #1
+    b       Lqr_ret
+Lqr_fail:
+    mov     x0, #0
 
 Lqr_ret:
     mov     sp, x29
@@ -3756,10 +3791,10 @@ Len_pack_done:
     stp     xzr, xzr, [x5]
     stp     xzr, xzr, [x5, #16]
     mov     w15, #0xFF              /* active_mask */
-    mov     w14, #1                 /* it = 1..200 */
+    mov     w14, #1                 /* it = 1..500 */
 
 Len_iter_loop:
-    cmp     w14, #200
+    cmp     w14, #500
     b.hi    Len_iter_done
 
     /* Zero md[0..7] on stack */
@@ -4141,6 +4176,8 @@ Len_chk_next:
     add     w14, w14, #1
     b       Len_iter_loop
 Len_iter_done:
+    /* Fail closed if any of the 8 clearing lanes failed to converge within 500 rounds */
+    cbnz    w15, Len_fail
 
     /* Summary accounting for 8 scenarios (zero sf, el, td, fd on stack) */
     add     x0, sp, #EN_SF
@@ -4313,6 +4350,11 @@ Len_k_next:
     b       Len_k_loop
 
 Len_all_done:
+    mov     x0, #1
+    b       Len_ret
+Len_fail:
+    mov     x0, #0
+Len_ret:
     mov     sp, x29
     ldp     d8,  d9,  [sp, #80]
     ldp     x25, x26, [sp, #64]

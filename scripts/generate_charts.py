@@ -194,13 +194,47 @@ def generate_benchmark_figure(
     ax.set_facecolor("#F8FAFC")
     sr = receipts["empirical_srisk"]
     top12 = sr["top12_by_srisk"][::-1]
-    labels = [b["name"].replace(" NATIONAL ASSN", " NA").replace(" BANK USA", " USA")[:24] for b in top12]
+
+    def clean_bank_label(raw_name: str) -> str:
+        s = raw_name.strip()
+        replacements = [
+            ("NATIONAL ASSOCIATION", "NA"),
+            ("NATIONAL ASSN", "NA"),
+            ("NATIONAL BANK", "NA"),
+            ("BANK&TRUST CO", "BANK & TRUST"),
+            ("BANK & TRUST COMPANY", "BANK & TRUST"),
+            ("BANK OF NEW YORK MELLON", "BNY MELLON"),
+            ("MANUFACTURERS AND TRADERS TRUST CO", "M&T BANK"),
+            ("MANUFACTURERS & TRADERS TRUST CO", "M&T BANK"),
+            ("THE HUNTINGTON NATIONAL BANK", "HUNTINGTON NA"),
+            ("HUNTINGTON NATIONAL BANK", "HUNTINGTON NA"),
+            ("CAPITAL ONE, NA", "CAPITAL ONE NA"),
+            ("U.S. BANK NA", "US BANK NA"),
+            ("GOLDMAN SACHS BANK USA", "GOLDMAN SACHS USA"),
+            ("MORGAN STANLEY BANK, NA", "MORGAN STANLEY NA"),
+            ("MORGAN STANLEY PRIVATE BANK NA", "MS PRIVATE BANK"),
+            ("FIFTH THIRD BANK, NA", "FIFTH THIRD NA"),
+            ("CITIZENS BANK, NA", "CITIZENS BANK NA"),
+            ("PNC BANK, NA", "PNC BANK NA"),
+            ("WELLS FARGO BANK, NA", "WELLS FARGO NA"),
+            ("BANK OF AMERICA, NA", "BANK OF AMERICA NA"),
+            ("JPMORGAN CHASE BANK, NA", "JPMORGAN CHASE NA"),
+            ("JPMORGAN CHASE BANK NA", "JPMORGAN CHASE NA"),
+            ("STATE STREET BANK & TRUST", "STATE STREET B&T"),
+            ("NORTHERN TRUST COMPANY", "NORTHERN TRUST"),
+            ("NORTHERN TRUST CO", "NORTHERN TRUST"),
+        ]
+        for old, new in replacements:
+            s = s.replace(old, new)
+        return s.replace("  ", " ").strip()
+
+    labels = [clean_bank_label(b["name"]) for b in top12]
     vals = [b["srisk_usd_b"] for b in top12]
     lrmes_v = [b["lrmes"] * 100.0 for b in top12]
     colors = plt.cm.YlOrRd(np.linspace(0.35, 0.88, len(vals)))
     bars = ax.barh(range(len(vals)), vals, color=colors, edgecolor="#334155", linewidth=0.5)
     ax.set_yticks(range(len(vals)))
-    ax.set_yticklabels(labels, fontsize=8.2, color="#1E293B")
+    ax.set_yticklabels(labels, fontsize=8.0, color="#1E293B")
     for bar, v, lr in zip(bars, vals, lrmes_v, strict=True):
         ax.text(
             v + max(vals) * 0.015,
@@ -210,10 +244,10 @@ def generate_benchmark_figure(
             fontsize=7.8,
             color="#0F172A",
         )
-    ax.set_xlim(0, max(vals) * 1.38)
-    ax.set_xlabel("Capital Shortfall Proxy ($ Billions, k=8%, d=40%)", fontsize=9.5, color="#334155")
+    ax.set_xlim(0, max(vals) * 1.42)
+    ax.set_xlabel("Capital Shortfall Proxy ($ Billions, k=8%, d=40%, Q3 Beta Cutoff)", fontsize=9.2, color="#334155")
     ax.set_title(
-        f"B. FDIC Top-12 Insured Banks SRISK (Top-50 Total: USD {sr['total_srisk_usd_b']:.1f}B, "
+        f"B. FDIC Top-12 Insured Banks SRISK (Top-50 Total: USD {sr['total_srisk_usd_b']:.2f}B, "
         f"{sr['positive_srisk_banks']}/{sr['n_banks']} Shortfall > 0)",
         fontsize=10.2,
         fontweight="bold",
@@ -254,7 +288,7 @@ def generate_benchmark_figure(
             bbox={"boxstyle": "round,pad=0.2", "fc": "#F5F3FF", "ec": "#C4B5FD", "alpha": 0.92},
         )
 
-    topo_labels = [f"{e['label'].split(' RAS')[0]}\n(dens={e['density']*100:.0f}%, HHI={e['mean_row_hhi']:.2f})" for e in en_list]
+    topo_labels = [f"{e['label'].split(' RAS')[0]}\n(dens={e['density']*100:.1f}%, HHI={e['mean_row_hhi']:.2f})" for e in en_list]
     ax.set_xticks(x_pos)
     ax.set_xticklabels(topo_labels, fontsize=8.4, color="#1E293B")
     ax.set_ylabel("Interbank Clearing Shortfall ($ Billions)", fontsize=9.5, color="#334155")
@@ -262,9 +296,9 @@ def generate_benchmark_figure(
     ax.set_ylim(0, max(p99_sf) * 1.28)
     ax2.set_ylim(0, max(max(cont_pct) * 1.60, 18.0))
     ax.set_title(
-        f"C. Eisenberg-Noe Clearing Sensitivity Across RAS Topologies "
-        f"(Pool=${ds['interbank_pool_usd_b']/1e3:.2f}T, {ds['M_scenarios_per_topology']:,} Shocks/Topo)",
-        fontsize=10.2,
+        f"C. Eisenberg-Noe Clearing Across RAS Topologies "
+        f"(Pool=${ds['interbank_pool_usd_b']/1e3:.2f}T, {ds['M_scenarios_per_topology']:,} Stylized Shocks/Topo)",
+        fontsize=10.0,
         fontweight="bold",
         color="#0F172A",
         pad=8,
@@ -279,17 +313,17 @@ def generate_benchmark_figure(
     bm = receipts["benchmarks"]
     sp = bm["speedups"]
     engines = [
-        f"Scalar C\n(-O3 -fno-vec)\n{bm['covar_c']['bytes']//1024} KB",
-        f"Fair NEON-C\n(-O3 <arm_neon.h>)\n{bm['covar_c_simd']['bytes']//1024} KB",
+        f"Scalar C\n(-O3 -fno-vec)\n{bm['covar_c']['bytes']/1024:.1f} KB",
+        f"Matched NEON-C\n(-O3 <arm_neon.h>)\n{bm['covar_c_simd']['bytes']/1024:.1f} KB",
         f"Raw ARM64+NEON\n(0 libc/libm)\n{bm['covar_arm64']['bytes']/1024:.1f} KB",
     ]
     qr_vals = [bm["covar_c"]["qr_ms_median"], bm["covar_c_simd"]["qr_ms_median"], bm["covar_arm64"]["qr_ms_median"]]
-    en_vals = [bm["covar_c"]["en_ms_median"], bm["covar_c_simd"]["en_ms_median"], bm["covar_arm64"]["en_ms_median"]]
+    en_vals = [bm["covar_c"]["srisk_en_ms_median"], bm["covar_c_simd"]["srisk_en_ms_median"], bm["covar_arm64"]["srisk_en_ms_median"]]
     tot_vals = [bm["covar_c"]["total_ms_median"], bm["covar_c_simd"]["total_ms_median"], bm["covar_arm64"]["total_ms_median"]]
 
     xp = np.arange(3)
     ax.bar(xp, qr_vals, width=0.52, color=["#94A3B8", "#38BDF8", "#059669"], edgecolor="#0F172A", lw=0.7, label="QR CoVaR + 1,000x Bootstrap")
-    ax.bar(xp, en_vals, width=0.52, bottom=qr_vals, color=["#475569", "#0369A1", "#047857"], edgecolor="#0F172A", lw=0.7, label="SRISK + 30k Eisenberg-Noe")
+    ax.bar(xp, en_vals, width=0.52, bottom=qr_vals, color=["#475569", "#0369A1", "#047857"], edgecolor="#0F172A", lw=0.7, label="SRISK + 30k Clearing")
 
     tags = [
         f"{tot_vals[0]:,.0f} ms\n(1.00x)",
@@ -297,20 +331,20 @@ def generate_benchmark_figure(
         f"{tot_vals[2]:,.0f} ms\n({sp['total_vs_c']:.2f}x vs C | {sp['total_vs_c_simd']:.2f}x vs NEON-C)",
     ]
     for i, (tv, tg) in enumerate(zip(tot_vals, tags, strict=True)):
-        ax.text(i, tv + max(tot_vals) * 0.025, tg, ha="center", va="bottom", fontsize=8.4, fontweight="bold", color="#0F172A")
+        ax.text(i, tv + max(tot_vals) * 0.025, tg, ha="center", va="bottom", fontsize=8.3, fontweight="bold", color="#0F172A")
 
-    # Inset callout for Eisenberg-Noe sub-benchmark (left-aligned monospace table)
+    # Inset callout for Stage 3+4 (SRISK + 30k Clearing) sub-benchmark
     ax.text(
-        0.47,
+        0.44,
         0.65,
-        f"Eisenberg-Noe (30,000 solves)\n"
+        f"SRISK + 30k Clearing\n"
         f"Scalar C : {en_vals[0]:6.1f} ms\n"
         f"NEON-C   : {en_vals[1]:6.1f} ms\n"
-        f"ARM64    : {en_vals[2]:6.1f} ms ({sp['en_vs_c_simd']:.2f}x vs NEON-C)",
+        f"ARM64    : {en_vals[2]:6.1f} ms ({sp['srisk_en_vs_c_simd']:.2f}x vs NEON-C)",
         transform=ax.transAxes,
         ha="left",
         va="top",
-        fontsize=8.0,
+        fontsize=7.9,
         family="DejaVu Sans Mono",
         bbox={"boxstyle": "round,pad=0.45", "fc": "#ECFDF5", "ec": "#10B981", "alpha": 0.96},
     )
@@ -320,7 +354,7 @@ def generate_benchmark_figure(
     ax.set_ylabel("Median Compute Time (ms, CNTVCT_EL0)", fontsize=9.5, color="#334155")
     ax.set_ylim(0, max(tot_vals) * 1.24)
     ax.set_title(
-        f"D. Native {hw} Performance (Median of {bm['covar_arm64']['trials']} Trials, Matched Pre-Touch)",
+        f"D. Native {hw} Performance (Median of {bm['covar_arm64']['trials']} Interleaved Trials)",
         fontsize=10.2,
         fontweight="bold",
         color="#0F172A",

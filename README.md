@@ -4,21 +4,22 @@
 
 **Systemic Risk, Tail Spillover, and Interbank Clearing on Raw Apple Silicon ARM64+NEON** — a standalone `16,752 B` zero-dependency macOS ARM64 Mach-O binary (zero `libc`, zero `libm`, zero dynamic libraries) implementing:
 
-1. **Adrian-Brunnermeier (2016) Quantile-Regression $\text{CoVaR}$ & $\Delta\text{CoVaR}$ ($\tau = 0.05$ and $\tau = 0.01$)** with 7 canonical lagged macro state variables $M_{t-1}$ via exact Mehrotra Predictor-Corrector Frisch-Newton Interior-Point LP and $B = 1{,}000$ circular block-bootstrap ($L = 13$ weeks) confidence intervals across all four US financial sectors (`Banks`, `Insur`, `RlEst`, `Fin`).
-2. **Acharya-Engle-Richardson $\text{SRISK}$ Capital Shortfall Proxy** ($k = 8\%$ prudential ratio, $d = 40\%$ crisis decline, $\text{LRMES}_i = 1 - \exp(\beta_i \ln(1-d))$) for the Top-50 active FDIC-insured US banks (`ACTIVE:1 AND INSFDIC:1`, Q3 2026 Call Reports).
-3. **Eisenberg-Noe (2001) Interbank Clearing Fixed-Point & RAS Bilateral Sensitivity** across `30,000` clearing solves (`10,000` stress shock scenarios $\times$ `3` RAS network topologies: Dense MaxEnt 100%, Medium Density 64%, and Sparse Core-Periphery 26%) over the `$1.66T` Top-50 US wholesale interbank pool.
+1. **Adrian-Brunnermeier (2016) Quantile-Regression $\text{CoVaR}$ & $\Delta\text{CoVaR}$ ($\tau = 0.05$ and $\tau = 0.01$)** with 7 Adrian-Brunnermeier-style lagged macro state variables $M_{t-1}$ via exact Mehrotra Predictor-Corrector Frisch-Newton Interior-Point LP (fail-closed `160`-iteration cap, unregularized-first Cholesky) and $B = 1{,}000$ circular block-bootstrap ($L = 13$ weeks) confidence intervals for the 5% tail ($\tau = 0.05$) across all four US financial sectors (`Banks`, `Insur`, `RlEst`, `Fin`).
+2. **Acharya-Engle-Richardson $\text{SRISK}$ Capital Shortfall Proxy** ($k = 8\%$ prudential ratio, $d = 40\%$ crisis decline, $\text{LRMES}_i = 1 - \exp(\beta_i \ln(1-d))$) for the Top-50 active FDIC-insured US banks (`ACTIVE:1 AND INSFDIC:1`, Q3 2026 Call Reports `REPDTE:20260930`), with sector beta calibrated strictly through Q3 2026 (`<= 2026-09-25`, zero October return leakage).
+3. **Eisenberg-Noe (2001) Interbank Clearing Fixed-Point & RAS Bilateral Sensitivity** across `30,000` clearing solves (`10,000` stylized synthetic stress shock scenarios $\times$ `3` RAS network topologies: Dense MaxEnt `100.0%`, Medium Density `64.5%`, and Sparse Core-Periphery `26.3%`, fail-closed `500`-round Picard cap) over the `$1.66T` Top-50 US wholesale obligations pool.
 
 ---
 
-## Primary Public Data Sources (Zero Mock Data)
+## Primary Public Data Sources vs. Stylized Stress Grid
 
-All 12 raw inputs are 100% public (no API keys) and SHA-256 pinned in [`data/manifest.json`](data/manifest.json), verified fail-closed in read-only mode by `python3 scripts/fetch_data.py --verify`:
+All 12 raw empirical datasets and the canonical processed input (`data/processed/covar_input.bin`) are 100% public (no API keys, zero mock market/bank data) and SHA-256 pinned in [`data/manifest.json`](data/manifest.json), verified fail-closed in read-only mode by `python3 scripts/fetch_data.py --verify`:
 
-- **Kenneth French Data Library**: Value-weighted daily 49 Industry Portfolios (`Banks`, `Insur`, `RlEst`, `Fin`) and daily Fama-French Factors (`Mkt-RF`, `RF`), compounded into **1,919 weekly observations (`1990-01-19` to `2026-10-30`)** spanning the 1998 LTCM crisis, 2008 Global Financial Crisis, March 2020 COVID shock, and March 2023 Silicon Valley Bank (SVB) regional banking turmoil.
-- **FRED (Federal Reserve Bank of St. Louis)**: Continuous lagged macro state variables $M_{t-1}$: `VIXCLS` (equity volatility), `DFF - DTB3` (short-term funding spread), $\Delta\text{DTB3}$ (3M Treasury change), `T10Y3M` (yield-curve slope), `BAA10Y` (Moody's Baa credit spread), weekly equity market return, and Real Estate excess return (`RlEst - Mkt`), with `TEDRATE`, `SOFR`, `DGS10`, and `SP500` also pinned.
-- **FDIC BankFind Financials API (`ACTIVE:1 AND INSFDIC:1`)**: Strictly active FDIC-insured US commercial banks and savings institutions as of Q3 2026 (`REPDTE:20260930`, 4,214 active insured banks; Top-50 snapshot representing **$20.74T** in assets, **$1.91T** in book equity, and **$1.66T** in Tier 1 capital).
+- **Kenneth French Data Library**: Value-weighted daily 49 Industry Portfolios (`Banks`, `Insur`, `RlEst`, `Fin`) and daily Fama-French Factors (`Mkt-RF`, `RF`), compounded into **1,919 weekly observations (`1990-01-19` to `2026-10-30`)** spanning the 1998 LTCM crisis, 2008 Global Financial Crisis, March 2020 COVID shock, and March 2023 Silicon Valley Bank (SVB) regional banking turmoil. Note: the week of `2001-09-10` (1 trading day due to the 9/11 market closure) is excluded by the `>= 3` trading-day weekly filter, so `2001-09-21` conditions on `2001-09-07` lagged state variables across a 14-day gap.
+- **FRED (Federal Reserve Bank of St. Louis) — Adrian-Brunnermeier-Style State Variables**: Continuous lagged macro state variables $M_{t-1}$ (`VIXCLS`, `DFF - DTB3`, $\Delta\text{DTB3}$, `T10Y3M`, `BAA10Y`, lagged weekly market return, and Real Estate excess return `RlEst - Mkt`), with `TEDRATE`, `SOFR`, `DGS10`, and `SP500` also pinned. Compared to the canonical Adrian & Brunnermeier (2016) specification, this panel uses VIX (`VIXCLS`) instead of rolling realized equity volatility, `DFF - DTB3` instead of the discontinued TED spread (ended Jan 2022), and *levels* of `T10Y3M` and `BAA10Y` instead of weekly changes.
+- **FDIC BankFind Financials API (`ACTIVE:1 AND INSFDIC:1`)**: Strictly active FDIC-insured US commercial banks and savings institutions as of Q3 2026 (`REPDTE:20260930`; Top-50 snapshot representing **$20.74T** in assets, **$1.91T** in book equity, and **$1.66T** in Tier 1 capital).
+- **Stylized Synthetic Stress Shock Grid (Eisenberg-Noe Input)**: While all 50 bank balance sheets and wholesale marginals are real FDIC Q3 2026 Call Report figures, the `10,000` Eisenberg-Noe shock scenarios are **stylized synthetic stress scenarios** generated deterministically (seed `20261224`): `500` single-bank idiosyncratic sweeps (Regime A), `1,000` systemic macro haircuts (`4%–14%`) plus targeted triple shocks among the top-15 banks (Regime B), and `8,500` one-factor Student-$t(\text{df}=4)$ correlated asset-loss draws (Regime C). Clearing shortfalls and contagion rates therefore reflect this stress-test grid rather than empirical interbank loss realizations.
 
-> **RAS Bilateral Exposure Disclosure:** US Call Reports publish bank-level wholesale interbank marginals (`FREPO + CHBAL` = `$2.93T` claims; `FREPP + OTHBRF` = `$1.66T` wholesale obligations, strictly positive across all 50 banks) but do not disclose bilateral bank-to-bank cells $L_{ij}$. We construct the closed-system Top-50 clearing pool (`$1,657.39B`) by preserving every bank's exact FDIC nominal obligation $\bar{p}_i = \text{FREPP}_i + \text{OTHBRF}_i$ and reconstructing bilateral cells via Bregman/RAS Iterative Proportional Fitting (relative marginal error `< 7e-14`) across three explicit density/concentration topologies (100% MaxEnt, 64% Medium, 26% Core-Periphery).
+> **Interbank Pool Scope, Scaling & Negative $e_{\text{base}}$ Disclosure:** US Call Reports publish bank-level wholesale marginals (`FREPO + CHBAL` = `$2,931.12B` raw claims; `FREPP + OTHBRF` = `$1,657.39B` wholesale obligations) rather than bilateral bank-to-bank exposures $L_{ij}$. Per FFIEC Call Report instructions, `CHBAL` and `OTHBRF` include exposures outside the modeled Top-50 banking network (such as Federal Reserve balances and Federal Home Loan Bank advances). To close the Top-50 clearing pool (`$1,657.39B`), we preserve each bank's nominal obligation $\bar{p}_i = \text{FREPP}_i + \text{OTHBRF}_i$ and scale raw claims by `0.565` (`1,657.39 / 2,931.12`) before reconstructing $L_{ij}$ via RAS Iterative Proportional Fitting (relative marginal error `< 7e-14`) across three explicit density topologies (`100.0%`, `64.5%`, `26.3%`). Under this closure ($e_{\text{base}} = \text{Tier1} + \bar{p} - c$), three custody/trust charters begin with negative pre-shock external cash flow $e_{\text{base}}$ (`BANK OF NEW YORK MELLON -$49.79B`, `STATE STREET BANK&TRUST CO -$48.41B`, `NORTHERN TRUST CO -$3.06B`), departing from the non-negative external cash-flow assumption of Eisenberg & Noe (2001).
 
 ---
 
@@ -26,7 +27,7 @@ All 12 raw inputs are 100% public (no API keys) and SHA-256 pinned in [`data/man
 
 ![covar-silicon 4-panel empirical and benchmark figure](assets/covar_benchmark.png)
 
-### 1. Adrian-Brunnermeier (2016) $\Delta\text{CoVaR}$ Across US Financial Sectors (`1990–2026`, $T=1{,}919$, $B=1{,}000$)
+### 1. Adrian-Brunnermeier-Style $\Delta\text{CoVaR}$ Across US Financial Sectors (`1990–2026`, $T=1{,}919$, $B=1{,}000$ at $\tau=0.05$)
 
 | Sector | $\hat{\beta}_{0.05}^{\text{sys}\|i}$ (Boot SE) | Mean $\text{VaR}_{0.05}$ | Mean $\Delta\text{CoVaR}_{0.05}$ [95% Boot CI] | GFC Peak (Oct 2008) | COVID Peak (Mar 2020) | SVB Stress (Mar 2023) | Worst $\Delta\text{CoVaR}_{0.01}$ (Date) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -35,87 +36,90 @@ All 12 raw inputs are 100% public (no API keys) and SHA-256 pinned in [`data/man
 | **RlEst** | `0.6910` (`0.0215`) | `-5.32%` | **`-3.83%`** `[-4.12%, -3.34%]` | `-17.37%` (`2008-10-31`) | `-15.84%` (`2020-03-27`) | `-6.90%` (`2023-03-17`) | `-29.13%` (`2008-10-31`) |
 | **Fin** | `0.7271` (`0.0383`) | `-4.90%` | **`-3.84%`** `[-4.37%, -3.40%]` | `-15.05%` (`2008-10-31`) | `-14.43%` (`2020-03-27`) | `-6.07%` (`2023-03-17`) | `-24.42%` (`2020-03-27`) |
 
-- **Banks** generate the largest average weekly systemic spillover (`-4.11%` at 5%, 95% block-bootstrap CI `[-4.54%, -3.67%]`), peaking at **`-19.46%`** on `2008-10-31` and **`-17.27%`** on `2020-03-27`.
-- **Trading/Brokerage (`Fin`)** registers its deepest 1% systemic tail spillover during the March 2020 dash-for-cash (`-24.42%` on `2020-03-27`).
+- Average weekly 5% $\Delta\text{CoVaR}$ point estimates span **`-4.11%`** (`Banks`) to **`-3.83%`** (`RlEst`), with **overlapping 95% block-bootstrap confidence intervals across all four sectors** (`Banks` `[-4.54%, -3.67%]` vs. `Insur` `[-4.22%, -3.51%]`, `Fin` `[-4.37%, -3.40%]`, `RlEst` `[-4.12%, -3.34%]`), so cross-sector mean differences are not statistically significant.
+- Because the 4-sector financial system proxy $X_t^{\text{sys}}$ is an equal-weighted average of the four sectors, each sector mechanically comprises `25%` of $X_t^{\text{sys}}$. Bootstrap inference ($B = 1{,}000$, $L = 13$ weeks) is computed for the 5% tail ($\tau = 0.05$); 1% figures are point estimates.
+- Banking 5% $\Delta\text{CoVaR}$ peaks at **`-19.46%`** on `2008-10-31` and **`-17.27%`** on `2020-03-27`, while `Fin` records its deepest 1% point estimate during the March 2020 dash-for-cash (`-24.42%` on `2020-03-27`).
 
 ### 2. Balance-Sheet SRISK Capital Shortfall (FDIC Top-50 Active Insured US Banks, Q3 2026)
 
-Under $k = 8\%$ prudential leverage and $d = 40\%$ six-month crisis decline, aggregate Top-50 SRISK totals **`$566.97B`** across **40 of 50** insured charters (top 5 charters account for `$387.44B`, or `68.3%` of total shortfall):
+Under $k = 8\%$ prudential leverage, $d = 40\%$ six-month crisis decline, and strict Q3 2026 beta calibration (`<= 2026-09-25`, `1,914` weekly observations, empirical US Banks sector $\beta = 1.1999$), aggregate Top-50 SRISK totals **`$567.35B`** across **41 of 50** insured charters (including SoFi Bank NA; top 5 charters account for `$387.66B`, or `68.3%` of total shortfall):
 
 | Rank | Insured Charter (`ACTIVE:1 AND INSFDIC:1`) | FDIC Cert | Assets ($B) | Equity ($B) | Tier 1 ($B) | LRMES | SRISK ($B) |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| 1 | JPMORGAN CHASE BANK NA | `628` | `4,174.63` | `331.61` | `296.41` | `48.27%` | **`149.61`** |
-| 2 | BANK OF AMERICA NA | `3510` | `2,657.39` | `236.56` | `183.95` | `46.34%` | **`76.89`** |
-| 3 | CITIBANK NATIONAL ASSN | `7213` | `2,018.87` | `169.83` | `153.68` | `47.29%` | **`65.57`** |
-| 4 | WELLS FARGO BANK NA | `3511` | `1,914.65` | `161.36` | `143.44` | `47.26%` | **`61.97`** |
-| 5 | GOLDMAN SACHS BANK USA | `33124` | `789.72` | `55.49` | `54.54` | `50.38%` | **`33.40`** |
-| 6 | STATE STREET BANK&TRUST CO | `14` | `397.45` | `28.80` | `20.32` | `49.84%` | **`16.20`** |
-| 7 | BANK OF NEW YORK MELLON | `639` | `392.89` | `28.51` | `21.59` | `49.82%` | **`15.99`** |
+| 1 | JPMORGAN CHASE BANK NA | `628` | `4,174.63` | `331.61` | `296.41` | `48.29%` | **`149.68`** |
+| 2 | BANK OF AMERICA NA | `3510` | `2,657.39` | `236.56` | `183.95` | `46.37%` | **`76.94`** |
+| 3 | CITIBANK NATIONAL ASSN | `7213` | `2,018.87` | `169.83` | `153.68` | `47.32%` | **`65.61`** |
+| 4 | WELLS FARGO BANK NA | `3511` | `1,914.65` | `161.36` | `143.44` | `47.29%` | **`62.01`** |
+| 5 | GOLDMAN SACHS BANK USA | `33124` | `789.72` | `55.49` | `54.54` | `50.40%` | **`33.42`** |
+| 6 | STATE STREET BANK&TRUST CO | `14` | `397.45` | `28.80` | `20.32` | `49.87%` | **`16.21`** |
+| 7 | BANK OF NEW YORK MELLON | `639` | `392.89` | `28.51` | `21.59` | `49.84%` | **`15.99`** |
 
-### 3. Eisenberg-Noe (2001) Interbank Clearing & RAS Topology Sensitivity (`30,000` Solves)
+### 3. Eisenberg-Noe (2001) Interbank Clearing & RAS Topology Sensitivity (`30,000` Solves, Stylized Stress Grid)
 
-| RAS Topology | Active Links (Density) | Mean Row HHI | RAS Marginal Error | Mean Total Defaults | Mean Contagion Defaults ($\ge 2$ rd) | Scenarios w/ Contagion | Mean Shortfall ($B) | 99th Pct Shortfall ($B) | Mean Picard Rounds |
+| RAS Topology | Active Links (Density) | Mean Row HHI | RAS Marginal Error | Mean Total Defaults | Mean Contagion Defaults ($\ge 2$ rd) | Scenarios w/ Contagion | Mean Shortfall ($B) | 99th Pct Shortfall ($B) | Mean (Max) Picard Rounds |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Dense MaxEnt RAS** | `2,450` (`100.0%`) | `0.1674` | `4.95e-14` | `4.195` | `1.064` | `12.17%` | `$114.68B` | `$1,609.09B` | `6.82` |
-| **Medium Density RAS** | `1,580` (`64.5%`) | `0.1840` | `6.95e-14` | `4.217` | `1.086` | `12.14%` | `$114.61B` | `$1,609.39B` | `6.73` |
-| **Sparse Core-Periphery RAS** | `644` (`26.3%`) | `0.2600` | `4.71e-14` | `4.214` | `1.083` | `12.01%` | `$113.64B` | `$1,610.35B` | `6.50` |
+| **Dense MaxEnt RAS** | `2,450` (`100.0%`) | `0.1674` | `4.95e-14` | `4.195` | `1.064` | `12.17%` (`1,217`) | `$114.68B` | `$1,609.09B` | `6.82` (`206`) |
+| **Medium Density RAS** | `1,580` (`64.5%`) | `0.1840` | `6.95e-14` | `4.217` | `1.086` | `12.14%` (`1,214`) | `$114.61B` | `$1,609.39B` | `6.73` (`195`) |
+| **Sparse Core-Periphery RAS** | `644` (`26.3%`) | `0.2600` | `4.71e-14` | `4.214` | `1.083` | `12.01%` (`1,201`) | `$113.64B` | `$1,610.35B` | `6.50` (`223`) |
 
-- Across all three topologies, `12.0%–12.2%` of stress scenarios trigger second-or-higher-round contagion cascades (up to `37` contagion defaults in extreme tail shocks). Sparse core-periphery concentration (`HHI = 0.2600` vs `0.1674`) slightly reduces mean shortfall (`$113.64B` vs `$114.68B`) via faster isolation of peripheral shocks, while raising 99th-percentile tail shortfall (`$1,610.35B` vs `$1,609.09B`) when money-center hubs fail.
-- Custody/trust-heavy wholesale banks (`STATE STREET BANK&TRUST CO` `14.0%`, `BANK OF NEW YORK MELLON` `13.2%`, `NORTHERN TRUST CO` `11.4%`) exhibit the highest scenario default frequencies due to thin Tier-1-to-wholesale-obligation ratios relative to retail-deposit-funded peers.
+- All `30,000` scenarios converge cleanly to `< 1e-12` within the `500`-round Picard cap (maximum `206` dense, `195` medium, `223` sparse; zero unconverged scenarios).
+- Contagion is heavily driven by the targeted stress grid: Regime B (macro haircut + targeted top-15 triple shock) generates **`926` of `1,217`** contagion events in the dense topology (`924/1,214` medium, `917/1,201` sparse).
+- Under this stress grid and `0.565` claims-scaling closure, the three charters with negative pre-shock $e_{\text{base}}$ show the highest scenario default frequencies (`STATE STREET BANK&TRUST CO` `14.0%`, `BANK OF NEW YORK MELLON` `13.2%`, `NORTHERN TRUST CO` `11.4%`).
 
 ---
 
 ## Native Apple Silicon Performance (`Apple M5 Max`, `CNTVCT_EL0`)
 
-All three binaries execute the **exact same algorithm**, active-row bootstrap compaction, tolerances (`tol = 1e-13`), pre-touched `MAP_PRIVATE|MAP_ANON` buffers, and `CNTVCT_EL0` hardware cycle-counter boundaries (median of 3 timed trials + 1 untimed warmup, strictly from [`results/benchmark_receipts.json`](results/benchmark_receipts.json)):
+All three binaries execute the **exact same algorithm, tolerances, convergence caps (`160` QR / `500` EN), pre-touched `MAP_PRIVATE|MAP_ANON` buffers, and register-blocked microkernels** (4×4 SYRK/GEMM Gram, fused single-pass GEMV, 4-column `XQ`/`r_p`/`rhs` + branchless NEON step-length reductions, and 4×8 clearing kernel with `j+2` unrolling and indexed-lane FMAs). Timings are the median of **6 interleaved cyclic-rotation trials** (+1 untimed warmup per engine) measured with the ARM64 fixed-rate architectural counter (`CNTVCT_EL0 / CNTFRQ_EL0`, **not** a CPU core cycle counter) and cross-checked against Python `time.perf_counter()` wall-clock time (strictly from [`results/benchmark_receipts.json`](results/benchmark_receipts.json)):
 
-| Engine | Compiler / Flags | Binary Size | Total (ms) | QR + 1,000x Boot (ms) | SRISK + 30k EN (ms) | Speedup vs Scalar C | Speedup vs NEON-C |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`dist/covar_c`** | `clang -O3 -mcpu=native -fno-tree-vectorize -fno-slp-vectorize` | `50,760 B` | `13,970.70` | `13,826.68` | `144.02` | `1.00x` | `0.35x` |
-| **`dist/covar_c_simd`** | `clang -O3 -mcpu=native` (`<arm_neon.h>`) | `50,768 B` | `4,871.77` | `4,746.72` | `125.05` | `2.87x` | `1.00x` |
-| **`dist/covar_arm64`** | Raw ARM64+NEON (`0` libc/libm/dylibs, `202` NEON insns) | **`16,752 B`** | **`2,424.91`** | **`2,357.14`** | **`67.78`** | **`5.76x`** | **`2.01x`** |
+| Engine | Compiler / Flags | Binary Size | Compute (ms, `CNTVCT_EL0`) | Wall-Clock (ms, `perf_counter`) | QR + 1,000x Boot (ms) | SRISK + 30k Clearing (ms) | vs Scalar C | vs Matched NEON-C |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`dist/covar_c`** | `clang -O3 -mcpu=native -fno-tree-vectorize -fno-slp-vectorize` | `50,728 B` (`49.5 KB`) | `13,800.79` | `13,806.72` | `13,660.82` | `139.70` | `1.00x` | `0.17x` |
+| **`dist/covar_c_simd`** | `clang -O3 -mcpu=native` (matched `<arm_neon.h>` microkernels) | `50,800 B` (`49.6 KB`) | `2,400.63` | `2,406.73` | `2,335.34` | `65.36` | `5.75x` | `1.00x` |
+| **`dist/covar_arm64`** | Raw ARM64+NEON (`0` dylibs, `731` NEON: `529` arith + `202` Q-ld/st) | **`16,752 B`** (`16.4 KB`) | **`2,404.97`** | **`2,410.82`** | **`2,337.30`** | **`67.64`** | **`5.74x`** | **`1.00x`** (`0.998x`) |
 
-### Why Raw ARM64+NEON Beats Fair `-O3 -mcpu=native` NEON-C by `2.01x`
-1. **Register-Blocked 4×4 FP64 NEON SYRK/GEMM Gram Microkernel (`v16..v31`)**: Computes the symmetric normal-equations matrix $H = X^\top Q X$ in 3–4 streaming passes (16 independent FP64 FMA accumulators, zero spills) instead of 36–45 separate dot products, cutting L1 column reads by ~3×.
-2. **Fused Single-Pass $X\beta$ GEMV (`Lgemv_p8` / `Lgemv_p9`)**: Keeps all 8–9 column pointers in GP registers and $\beta$ in `v16..v20` with post-indexed `ldp`/`stp` and indexed-lane `fmla.2d`, eliminating 89% of intermediate memory stores.
-3. **4-Column Fused `XQ` / `r_p` / `rhs` Pass & Branchless NEON Step-Length Reductions**: Replaces unpredictable branch-heavy scalar primal/dual step-length scans with 4 independent branchless `fcmlt.2d` + `fdiv.2d` + `bsl.16b` + `fminnm.2d` chains that overlap division latency across M5 Max's FP pipes.
-4. **4×8 Register-Blocked Eisenberg-Noe Clearing Microkernel (`1.84x` vs NEON-C)**: Processes 4 rows of $\Pi^\top \times$ 8 scenarios simultaneously in 16 accumulators (`v16..v31`) with unrolled `j+2` post-indexed loads and indexed-lane `fmla.2d vD, vN, vM.d[0/1]` (zero `dup` broadcasts).
+> **Timer Frequency Note (`CNTFRQ_EL0`):** On macOS 15+/26 Apple Silicon, XNU exposes `CNTFRQ_EL0 = 1 GHz` (`1,000,000,000 Hz`) to binaries linked against macOS 15+ SDK (`covar_c`, `covar_c_simd`) and `24 MHz` (`24,000,000 Hz`) to standalone binaries targeting macOS 14.0 `LC_BUILD_VERSION` (`covar_arm64`). Each engine divides its `CNTVCT_EL0` ticks by its own `CNTFRQ_EL0`; wall-clock `perf_counter()` independently confirms all three timings within `~6 ms` of process startup/I/O overhead.
+
+### What the Matched-Kernel Benchmark Actually Shows
+- **Microkernel design vs. raw assembly:** Porting the exact same 4×4 blocked Gram, fused single-pass GEMV, 4-column `XQ`/`r_p`/`rhs` + branchless NEON step-length reductions, and 4×8 clearing kernel into `<arm_neon.h>` intrinsics brings `dist/covar_c_simd` into **exact performance parity (`1.00x`, `0.18%` delta)** with hand-written raw ARM64 assembly (`2,400.63 ms` vs. `2,404.97 ms`), while both deliver **`5.74x–5.75x`** speedup over scalar `-O3` C (`13,800.79 ms`).
+- **What raw ARM64+NEON still wins:** Zero dynamic library dependencies (`nm -u` empty, `otool -L` empty, direct Darwin `SVC #0x80` syscalls), **`3.0x` smaller executable** (`16,752 B` vs. `50,800 B`), complete deterministic instruction-level control (`3,413` pure instructions, `731` NEON instructions: `529` `.2d`/`.16b` vector compute + `202` 128-bit `Q` load/store), and zero compiler codegen drift.
 
 ---
 
 ## Numerical Verification & Hardening
 
-- **Exact LP Accuracy**: Max coefficient difference across all 20 empirical quantile regressions vs `scipy.optimize.linprog(method="highs")` is **`5.369e-10`**; check-loss is strictly lower than `statsmodels.regression.quantile_regression.QuantReg` IRLS (which hits a `1e-6` Huber smoothing floor / cycling on `q=0.01`).
-- **Cross-Engine Parity**: `dist/covar_arm64` matches `dist/covar_c_simd` to `4.26e-14` on all 20 point-estimate QR vectors, `2.49e-14` on all 30,704 weekly VaR/$\Delta\text{CoVaR}$ points, `1.46e-11` on SRISK, and `0.0` (bit-exact) on all 30,000 Eisenberg-Noe clearing shortfalls and default counts.
+- **100% True LP Convergence (Zero Iteration Exhaustion)**: With unregularized-first Cholesky (`reg = 0` on attempt 0, adaptive fallback on failure) and fail-closed iteration caps (`160` QR / `500` EN), **all `20` full-sample QR fits, all `12,000` bootstrap QR fits, and all `30,000` Eisenberg-Noe clearing scenarios converge cleanly**.
+  - Max coefficient difference across all 20 full-sample QR fits vs. `scipy.optimize.linprog(method="highs")` is **`5.369e-10`** (check-loss strictly below `statsmodels.QuantReg` IRLS).
+  - Previously unconverged bootstrap draws (e.g., `Fin` draw 28) now match exact weighted HiGHS LP to **`7.60e-11`** ($\beta_{\text{sys}}$) and **`3.98e-10`** ($\Delta\text{CoVaR}$).
+- **Live Fresh Cross-Engine Parity**: Running all 3 shipped binaries fresh in isolation verifies agreement across all `189,122` float64 outputs: `dist/covar_arm64` matches `dist/covar_c_simd` to `7.11e-14` on all 20 point-estimate QR vectors, `2.84e-14` on all 30,704 weekly series points, `6.19e-12` on all 4,000 bootstrap $\Delta\text{CoVaR}$ draws (`6.00e-14` on $\beta_{\text{sys}}$), `1.46e-11` on SRISK, and **`0.0` (bit-exact)** on all 30,000 Eisenberg-Noe clearing shortfalls & default counts (`5.34e-11` max diff vs. Scalar-C across all 4,000 bootstrap draws).
 - **Subnormal Math Probe (`flags == 1`)**: Directly verified subnormal `exp` (`-720.0 -> 2.032e-313`, max rel err `1.19e-15`) and subnormal `log` (`5e-324 -> -744.4401`, max rel err `0.0`).
-- **8 Hardening Controls**: TOCTOU-free `open(O_WRONLY|O_CREAT)` (no `O_TRUNC`) + `fstat64` `(st_dev, st_ino)` aliasing guard before `ftruncate` + checked `SYS_CLOSE`; private `MAP_PRIVATE|MAP_ANON` input read copy; IEEE-754 `0x7FF` input & output finiteness checks; spotless `objdump -d` (`0` `x18`, `0` `udf`); exact deterministic exit codes `2..17` tested across all 3 binaries (`19/19` pytests passing).
+- **Hardening Controls**: Deferred output `open(O_WRONLY|O_CREAT)` (no `O_TRUNC`) strictly AFTER full input validation (so invalid inputs leave zero empty output files); TOCTOU-free `fstat64` `(st_dev, st_ino)` aliasing guard before `ftruncate`; checked `SYS_CLOSE` on both input and output descriptors; private `MAP_PRIVATE|MAP_ANON` input read copy; IEEE-754 `0x7FF` input & output finiteness checks; dynamically audited `objdump -d` (`0` `x18`, `0` `udf`/`<unknown>`, `0` SP/XZR misuse); exact deterministic exit codes `2..17` (live OS/filesystem tests across all 3 binaries for `0, 2, 3, 4, 7, 8, 9, 10, 11, 13, 14, 15, 16`; DYLD syscall-fault interposition on C/NEON-C for `5, 6, 12, 17` + ARM64 exit-stub verification).
 
 ---
 
 ## Scope, Limitations & Where We Lose
 
-- **Charter-Level vs. Holding-Company SRISK Proxy**: FDIC Call Reports cover bank subsidiaries (`ACTIVE:1 AND INSFDIC:1`) with book equity (`EQTOT`) rather than publicly traded Bank Holding Company (BHC) market capitalization. Our SRISK therefore uses a leverage-modulated sector-beta balance-sheet proxy rather than V-Lab's DCC-GJR-GARCH equity-market SRISK; non-bank broker-dealer and holding-company liabilities (e.g., parent debt or repo subsidiaries outside the insured bank charter) are excluded.
-- **RAS Bilateral Reconstruction Caveat**: Interbank bilateral matrices $L_{ij}$ are maximum-entropy / core-periphery reconstructions from public FDIC marginals (`FREPO + CHBAL`, `FREPP + OTHBRF`), not confidential FR Y-15 / Fedwire bilateral exposures. True interbank contagion can differ materially if actual counterparty concentration exceeds our `26%` sparse core-periphery scenario, or if fire-sale/collateral-haircut channels dominate direct solvency contagion.
-- **Equal-Weighted Sector System Proxy**: The 4-sector financial system return $X_t^{\text{sys}}$ averages the four value-weighted Kenneth French financial industry portfolios (`Banks`, `Insur`, `RlEst`, `Fin`) rather than reconstructing market-cap weights across individual CRSP institutions; individual-institution CoVaR requires paid CRSP/Compustat data not used here.
-- **Integer-Weighted Bootstrap LP Flat Faces**: Under integer circular-block bootstrap weights $w_t^{(b)} \in \{0, 1, 2, \dots\}$, 6 out of 4,000 bootstrap pairs lie on a flat optimal LP face where FP summation order between scalar and NEON selects distinct vertices with identical check-loss (`< 1e-13` objective difference, `< 1e-6` effect on bootstrap SE/CI).
+- **Charter-Level vs. Holding-Company SRISK Proxy**: FDIC Call Reports cover bank subsidiaries (`ACTIVE:1 AND INSFDIC:1`) with book equity (`EQTOT`) rather than publicly traded Bank Holding Company (BHC) market capitalization. Our SRISK uses a leverage-modulated sector-beta balance-sheet proxy calibrated strictly through Q3 2026 (`<= 2026-09-25`) rather than V-Lab's DCC-GJR-GARCH equity-market SRISK; non-bank broker-dealer and parent holding-company liabilities outside the insured charter are excluded.
+- **RAS Bilateral Reconstruction, External Exposures & Synthetic Shocks**: Call Report `CHBAL` and `OTHBRF` include non-interbank exposures (e.g., Federal Reserve balances and FHLB advances); closing the Top-50 pool scales raw claims (`$2.931T`) by `0.565` to match `$1.657T` obligations and yields negative pre-shock $e_{\text{base}}$ for three custody banks (`BNY Mellon`, `State Street`, `Northern Trust`). Bilateral cells $L_{ij}$ are RAS reconstructions rather than confidential FR Y-15 / Fedwire exposures, and all `10,000` shock scenarios are stylized synthetic stress draws (with Regime B driving `926/1,217` dense contagion events).
+- **Adrian-Brunnermeier-Style State Variables & 25% Sector Overlap**: The 7 state variables substitute VIX, `DFF - DTB3`, and term/credit spread levels for realized volatility, TED spread, and spread changes; the September 10, 2001 week is skipped across a 14-day gap; each sector mechanically accounts for `25%` of the equal-weighted 4-sector system return $X_t^{\text{sys}}$; bootstrap CIs cover the 5% tail and overlap across all four sectors.
 - **Where Raw ARM64+NEON Loses**:
-  1. **Portability**: `dist/covar_arm64` targets macOS Apple Silicon (`arm64-apple-darwin`) exclusively and uses raw Darwin `SVC #0x80` syscall numbers; it will not run on Linux ARM64 or x86-64.
-  2. **Multi-Core Scaling**: All three binaries are intentionally single-threaded (`CNTVCT_EL0` single-core throughput comparison). On an M5 Max with 12+ performance cores, a multi-threaded C/Rust/Accelerate implementation parallelizing the $B = 1{,}000$ bootstrap draws and `30,000` clearing scenarios across cores would beat single-threaded `dist/covar_arm64` by `6x–10x`.
-  3. **Maintainability & General Dimensions**: The 4×4 Gram and fused GEMV fast paths are hand-specialized for $P \in \{8, 9\}$ (falling back to a clean general NEON loop for other $P \in [2, 11]$). For arbitrary high-dimensional $P \gg 11$ quantile regressions, Apple AMX / Accelerate `dgemm` + `dpotrf` would surpass hand-written NEON.
+  1. **Portability**: `dist/covar_arm64` targets macOS Apple Silicon (`arm64-apple-darwin`) exclusively via Darwin `SVC #0x80` syscalls and will not run on Linux ARM64 or x86-64.
+  2. **Raw Throughput vs. Matched NEON-C**: Once the exact same register-blocked microkernels are written in C with `<arm_neon.h>` intrinsics, Apple Clang `-O3 -mcpu=native` matches raw ARM64 assembly (`2,400.63 ms` vs. `2,404.97 ms`) with far better portability and maintainability.
+  3. **Multi-Core & High-Dimensional Scaling**: All three binaries are intentionally single-threaded (`CNTVCT_EL0` single-core throughput comparison); a multi-threaded implementation parallelizing the $B = 1{,}000$ bootstrap draws and `30,000` clearing scenarios across Apple Silicon performance cores would finish substantially faster. For arbitrary high-dimensional $P \gg 11$ quantile regressions, Apple AMX / Accelerate `dgemm` + `dpotrf` would surpass hand-written NEON.
 
 ---
 
 ## Reproducibility
 
 ```bash
-# 1. Verify pinned primary datasets (strictly read-only, fail-closed)
+# 1. Verify pinned primary raw datasets + processed input (strictly read-only, fail-closed)
 python3 scripts/fetch_data.py --verify
 
-# 2. Run complete verification gate (build all 3 binaries, hygiene audits, parity, 19 pytests)
+# 2. Run strictly NON-MUTATING verification gate on shipped binaries, receipts, live parity & pytests
 ./scripts/verify.sh
 
-# 3. Re-run full multi-trial hardware benchmarks and regenerate charts
-COVAR_REBENCH=1 ./scripts/verify.sh
+# 3. Rebuild processed input, recompile all 3 binaries, run 6 interleaved trials & regenerate charts
+./scripts/regenerate.sh
 ```
 
 **Author:** Md Deluair Hossen (`deluair@users.noreply.github.com`)

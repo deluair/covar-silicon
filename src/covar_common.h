@@ -202,16 +202,18 @@ static inline int write_full_loop(int fd, const uint8_t *buf, size_t nbytes) {
     return 0;
 }
 
-/* Hardened input/output setup: TOCTOU-free aliasing guard + private anonymous input copy */
+/* Hardened input/output setup: private anonymous input copy, deferred output open + TOCTOU-free aliasing guard */
 typedef struct {
     int       in_fd;
     int       out_fd;
+    dev_t     st_in_dev;
+    ino_t     st_in_ino;
     uint8_t  *in_buf;
     size_t    in_size;
     size_t    in_map_size;
 } HardenedIO;
 
-static inline int hardened_open_and_read(const char *in_path, const char *out_path, HardenedIO *io) {
+static inline int hardened_read_input(const char *in_path, HardenedIO *io) {
     memset(io, 0, sizeof(*io));
     io->in_fd = -1;
     io->out_fd = -1;
@@ -222,54 +224,68 @@ static inline int hardened_open_and_read(const char *in_path, const char *out_pa
     struct stat st_in;
     if (fstat(io->in_fd, &st_in) != 0) {
         close(io->in_fd);
+        io->in_fd = -1;
         return EXIT_FSTAT_IN;
     }
     if (!S_ISREG(st_in.st_mode) || st_in.st_size < (off_t)sizeof(CovarInHeader) ||
         (uint64_t)st_in.st_size > MAX_INPUT_BYTES) {
         close(io->in_fd);
+        io->in_fd = -1;
         return EXIT_FSTAT_IN;
     }
 
-    /* Open output WITHOUT O_TRUNC so we can fstat and check (st_dev, st_ino) first! */
-    io->out_fd = open(out_path, O_WRONLY | O_CREAT, 0644);
-    if (io->out_fd < 0) {
-        close(io->in_fd);
-        return EXIT_OPEN_OUT;
-    }
-
-    struct stat st_out;
-    if (fstat(io->out_fd, &st_out) != 0) {
-        close(io->out_fd);
-        close(io->in_fd);
-        return EXIT_FSTAT_OUT;
-    }
-
-    if (st_in.st_dev == st_out.st_dev && st_in.st_ino == st_out.st_ino) {
-        close(io->out_fd);
-        close(io->in_fd);
-        return EXIT_ALIAS;
-    }
-
+    io->st_in_dev = st_in.st_dev;
+    io->st_in_ino = st_in.st_ino;
     io->in_size = (size_t)st_in.st_size;
     size_t pg = 16384;
     io->in_map_size = (io->in_size + pg - 1) & ~(pg - 1);
     void *p = mmap(NULL, io->in_map_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (p == MAP_FAILED) {
-        close(io->out_fd);
         close(io->in_fd);
+        io->in_fd = -1;
         return EXIT_MMAP;
     }
     io->in_buf = (uint8_t *)p;
 
     if (read_full_loop(io->in_fd, io->in_buf, io->in_size) != 0) {
         munmap(io->in_buf, io->in_map_size);
-        close(io->out_fd);
+        io->in_buf = NULL;
         close(io->in_fd);
+        io->in_fd = -1;
         return EXIT_READ;
     }
-    /* Close input fd after private copy is complete */
-    close(io->in_fd);
+    /* Close input fd after private copy is complete and verify close() return code */
+    if (close(io->in_fd) != 0) {
+        io->in_fd = -1;
+        munmap(io->in_buf, io->in_map_size);
+        io->in_buf = NULL;
+        return EXIT_CLOSE;
+    }
     io->in_fd = -1;
+    return EXIT_OK;
+}
+
+/* Defer opening output until AFTER input header/dims/domain/finiteness validation
+ * so invalid inputs never create or leave an empty output file. */
+static inline int hardened_open_output(const char *out_path, HardenedIO *io) {
+    /* Open output WITHOUT O_TRUNC so we can fstat and check (st_dev, st_ino) first! */
+    io->out_fd = open(out_path, O_WRONLY | O_CREAT, 0644);
+    if (io->out_fd < 0) {
+        return EXIT_OPEN_OUT;
+    }
+
+    struct stat st_out;
+    if (fstat(io->out_fd, &st_out) != 0) {
+        close(io->out_fd);
+        io->out_fd = -1;
+        return EXIT_FSTAT_OUT;
+    }
+
+    if (io->st_in_dev == st_out.st_dev && io->st_in_ino == st_out.st_ino) {
+        close(io->out_fd);
+        io->out_fd = -1;
+        return EXIT_ALIAS;
+    }
     return EXIT_OK;
 }
 
@@ -290,15 +306,17 @@ static inline int hardened_write_and_close(HardenedIO *io, const uint8_t *out_bu
     return EXIT_OK;
 }
 
-/* Cholesky solve for small SPD matrix A (p x p, p <= 12) */
+/* Cholesky solve for small SPD matrix A (p x p, p <= 12).
+ * Attempt 0 tries pure unregularized Cholesky (reg = 0) so well-conditioned active-set
+ * normal equations are never perturbed; retries add adaptive diagonal regularization. */
 static inline int cholesky_factor(const double *H, double *L, uint32_t p) {
     double diag_max = 1.0;
     for (uint32_t i = 0; i < p; ++i) {
         double d = H[i * p + i];
         if (d > diag_max) diag_max = d;
     }
-    double reg = 1e-14 * diag_max;
-    for (int attempt = 0; attempt < 7; ++attempt) {
+    double reg = 0.0;
+    for (int attempt = 0; attempt < 8; ++attempt) {
         int ok = 1;
         for (uint32_t i = 0; i < p * p; ++i) L[i] = 0.0;
         for (uint32_t i = 0; i < p; ++i) {
@@ -321,7 +339,7 @@ static inline int cholesky_factor(const double *H, double *L, uint32_t p) {
             if (!ok) break;
         }
         if (ok) return 1;
-        reg *= 100.0;
+        reg = (attempt == 0) ? (1e-15 * diag_max) : (reg * 100.0);
     }
     return 0;
 }

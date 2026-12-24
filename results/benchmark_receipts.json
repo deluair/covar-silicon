@@ -1,6 +1,7 @@
 {
-  "generated_utc": "2026-12-24T15:53:43Z",
+  "generated_utc": "2026-12-24T16:22:10Z",
   "hardware": "Apple M5 Max",
+  "timer_note": "Compute timings use the ARM64 fixed-rate architectural counter (CNTVCT_EL0 / CNTFRQ_EL0), NOT a CPU core cycle counter. On macOS 15+/26 Apple Silicon, XNU exposes CNTFRQ_EL0 = 1 GHz (1,000,000,000 Hz) to binaries linked against macOS 15+ SDK (covar_c, covar_c_simd) and 24 MHz (24,000,000 Hz) to binaries targeting macOS 14.0 LC_BUILD_VERSION (covar_arm64). Each binary divides ticks by its own CNTFRQ_EL0 and is cross-checked against Python perf_counter().",
   "dataset": {
     "date_start": "1990-01-19",
     "date_end": "2026-10-30",
@@ -13,86 +14,156 @@
     "K_ras_topologies": 3,
     "M_scenarios_per_topology": 10000,
     "total_eisenberg_noe_solves": 30000,
-    "interbank_pool_usd_b": 1657.39
+    "interbank_pool_usd_b": 1657.39,
+    "interbank_claims_raw_usd_b": 2931.12,
+    "interbank_claims_scale_factor": 0.565445,
+    "negative_e_base_banks": [
+      {
+        "name": "STATE STREET BANK&TRUST CO",
+        "cert": 14,
+        "e_base_usd_b": -48.41
+      },
+      {
+        "name": "BANK OF NEW YORK MELLON",
+        "cert": 639,
+        "e_base_usd_b": -49.79
+      },
+      {
+        "name": "NORTHERN TRUST CO",
+        "cert": 913,
+        "e_base_usd_b": -3.06
+      }
+    ]
   },
   "arm64_binary_audit": {
     "bytes": 16752,
     "size_ceiling_bytes": 65536,
-    "total_instructions": 3384,
-    "neon_vector_instructions": 202,
+    "total_instructions": 3413,
+    "neon_vector_instructions": 731,
+    "neon_arithmetic_instructions": 529,
+    "neon_q_ldst_instructions": 202,
     "nm_u_empty": true,
     "otool_L_empty": true,
     "codesign_valid": true,
     "x18_count": 0,
-    "udf_count": 0
+    "udf_unknown_count": 0,
+    "sp_xzr_suspicious_count": 0
   },
   "benchmarks": {
     "covar_c": {
       "binary": "dist/covar_c",
-      "bytes": 50760,
-      "sha256": "f5c32e4b36a831ac368dbfd3e625e25fc65571cd9019fc0e2fb6bb20de0cf941",
+      "bytes": 50728,
+      "sha256": "fdd883b9de59b4ce02e2a26c16ec762ae37de3d8f9410221902bd8652ac67fdb",
       "cntfrq_hz": 1000000000,
-      "trials": 3,
+      "trials": 6,
+      "design": "interleaved_cyclic_rotation_plus_1_warmup",
       "total_ms_all": [
-        13873.498,
-        13970.699,
-        14534.757
+        13778.436,
+        13783.146,
+        13795.511,
+        14008.181,
+        13806.077,
+        13827.559
       ],
-      "total_ms_median": 13970.699,
-      "total_ms_min": 13873.498,
-      "qr_ms_median": 13826.68,
-      "en_ms_median": 144.02
+      "wall_ms_all": [
+        13784.521,
+        13789.102,
+        13801.259,
+        14014.419,
+        13812.183,
+        13833.388
+      ],
+      "total_ms_median": 13800.794,
+      "total_ms_min": 13778.436,
+      "wall_ms_median": 13806.721,
+      "qr_ms_median": 13660.819,
+      "srisk_en_ms_median": 139.701
     },
     "covar_c_simd": {
       "binary": "dist/covar_c_simd",
-      "bytes": 50768,
-      "sha256": "990ba0b38c0b4d9ae9c4fb02d3ab34ee855dd61187d16de38a53aa10306ca986",
+      "bytes": 50800,
+      "sha256": "bf0207e9e39f455fea9574b02682475ce9d9b0e116e3d99d2b2cc0711c010cd1",
       "cntfrq_hz": 1000000000,
-      "trials": 3,
+      "trials": 6,
+      "design": "interleaved_cyclic_rotation_plus_1_warmup",
       "total_ms_all": [
-        4871.771,
-        4799.039,
-        4975.504
+        2395.899,
+        2413.117,
+        2396.197,
+        2411.971,
+        2398.662,
+        2402.593
       ],
-      "total_ms_median": 4871.771,
-      "total_ms_min": 4799.039,
-      "qr_ms_median": 4746.719,
-      "en_ms_median": 125.052
+      "wall_ms_all": [
+        2401.521,
+        2418.414,
+        2401.627,
+        2417.906,
+        2404.663,
+        2408.797
+      ],
+      "total_ms_median": 2400.627,
+      "total_ms_min": 2395.899,
+      "wall_ms_median": 2406.73,
+      "qr_ms_median": 2335.342,
+      "srisk_en_ms_median": 65.359
     },
     "covar_arm64": {
       "binary": "dist/covar_arm64",
       "bytes": 16752,
-      "sha256": "18f3e8173318127c07071d828609b108fe92f4789793d7d28745db7660e3f007",
+      "sha256": "54336a13d0c66ab8f44a441f9fd40580381bbba9719082ec15a75794441fd014",
       "cntfrq_hz": 24000000,
-      "trials": 3,
+      "trials": 6,
+      "design": "interleaved_cyclic_rotation_plus_1_warmup",
       "total_ms_all": [
-        2423.748,
-        2424.915,
-        2441.812
+        2401.728,
+        2404.125,
+        2406.259,
+        2405.818,
+        2403.401,
+        2423.983
       ],
-      "total_ms_median": 2424.915,
-      "total_ms_min": 2423.748,
-      "qr_ms_median": 2357.135,
-      "en_ms_median": 67.78
+      "wall_ms_all": [
+        2407.795,
+        2408.972,
+        2412.803,
+        2412.602,
+        2409.037,
+        2430.818
+      ],
+      "total_ms_median": 2404.972,
+      "total_ms_min": 2401.728,
+      "wall_ms_median": 2410.819,
+      "qr_ms_median": 2337.298,
+      "srisk_en_ms_median": 67.638
     },
     "speedups": {
-      "total_vs_c": 5.761,
-      "total_vs_c_simd": 2.009,
-      "qr_vs_c": 5.866,
-      "qr_vs_c_simd": 2.014,
-      "en_vs_c": 2.125,
-      "en_vs_c_simd": 1.845
+      "total_vs_c": 5.738,
+      "total_vs_c_simd": 0.998,
+      "qr_vs_c": 5.845,
+      "qr_vs_c_simd": 0.999,
+      "srisk_en_vs_c": 2.065,
+      "srisk_en_vs_c_simd": 0.966
     }
   },
   "verification": {
-    "max_qr_coef_err_vs_highs_lp": 5.368736566424559e-10,
+    "qr_max_iter_cap": 160,
+    "en_max_iter_cap": 500,
+    "max_qr_coef_err_vs_highs_lp": 5.368754329992953e-10,
     "max_qr_check_loss_excess_vs_statsmodels": -4.4736270865541883e-07,
-    "max_arm64_vs_simd_coefs": 4.263256414560601e-14,
-    "max_arm64_vs_simd_series": 2.4868995751603507e-14,
+    "fin_draw28_beta_sys_err_vs_highs_lp": 7.595446493979807e-11,
+    "fin_draw28_dcovar_err_vs_highs_lp": 3.9791503425590236e-10,
+    "max_arm64_vs_simd_coefs": 7.105427357601002e-14,
+    "max_arm64_vs_simd_series": 2.842170943040401e-14,
+    "max_arm64_vs_simd_boot_dcovar": 6.1879390500507725e-12,
+    "max_arm64_vs_simd_boot_beta_sys": 5.995204332975845e-14,
     "max_arm64_vs_simd_srisk": 1.4551915228366852e-11,
     "max_arm64_vs_simd_en_shortfall": 0.0,
     "max_arm64_vs_simd_en_defaults": 0.0,
-    "max_arm64_vs_c_coefs": 3.219646771412954e-14,
+    "max_arm64_vs_c_coefs": 5.3290705182007514e-14,
+    "max_arm64_vs_c_boot_dcovar": 5.341771469602463e-11,
+    "max_arm64_vs_c_boot_beta_sys": 4.990452495690079e-13,
+    "max_en_picard_rounds_overall": 223,
     "subnormal_math_probe": {
       "n_probes": 10,
       "exp_max_rel_err": 1.1949997966418303e-15,
@@ -266,14 +337,17 @@
   "empirical_srisk": {
     "fdic_filter": "ACTIVE:1 AND INSFDIC:1",
     "fdic_repdte": "20260930",
+    "srisk_beta_cutoff_date": "2026-09-25",
+    "srisk_beta_obs": 1914,
+    "sector_bank_beta": 1.199923,
     "n_banks": 50,
     "k_prudential": 0.08,
     "d_crisis_drop": 0.4,
     "total_assets_usd_t": 20.74,
     "total_equity_usd_t": 1.91,
     "total_tier1_usd_t": 1.66,
-    "total_srisk_usd_b": 566.97,
-    "positive_srisk_banks": 40,
+    "total_srisk_usd_b": 567.35,
+    "positive_srisk_banks": 41,
     "top12_by_srisk": [
       {
         "rank_asset": 1,
@@ -282,9 +356,9 @@
         "asset_usd_b": 4174.63,
         "equity_usd_b": 331.61,
         "tier1_usd_b": 296.41,
-        "beta_proxy": 1.2901,
-        "lrmes": 0.4827,
-        "srisk_usd_b": 149.61
+        "beta_proxy": 1.2911,
+        "lrmes": 0.4829,
+        "srisk_usd_b": 149.68
       },
       {
         "rank_asset": 2,
@@ -293,9 +367,9 @@
         "asset_usd_b": 2657.39,
         "equity_usd_b": 236.56,
         "tier1_usd_b": 183.95,
-        "beta_proxy": 1.2187,
-        "lrmes": 0.4634,
-        "srisk_usd_b": 76.89
+        "beta_proxy": 1.2196,
+        "lrmes": 0.4637,
+        "srisk_usd_b": 76.94
       },
       {
         "rank_asset": 3,
@@ -304,9 +378,9 @@
         "asset_usd_b": 2018.87,
         "equity_usd_b": 169.83,
         "tier1_usd_b": 153.68,
-        "beta_proxy": 1.2537,
-        "lrmes": 0.4729,
-        "srisk_usd_b": 65.57
+        "beta_proxy": 1.2546,
+        "lrmes": 0.4732,
+        "srisk_usd_b": 65.61
       },
       {
         "rank_asset": 4,
@@ -315,9 +389,9 @@
         "asset_usd_b": 1914.65,
         "equity_usd_b": 161.36,
         "tier1_usd_b": 143.44,
-        "beta_proxy": 1.2525,
-        "lrmes": 0.4726,
-        "srisk_usd_b": 61.97
+        "beta_proxy": 1.2535,
+        "lrmes": 0.4729,
+        "srisk_usd_b": 62.01
       },
       {
         "rank_asset": 5,
@@ -326,9 +400,9 @@
         "asset_usd_b": 789.72,
         "equity_usd_b": 55.49,
         "tier1_usd_b": 54.54,
-        "beta_proxy": 1.3717,
-        "lrmes": 0.5038,
-        "srisk_usd_b": 33.4
+        "beta_proxy": 1.3727,
+        "lrmes": 0.504,
+        "srisk_usd_b": 33.42
       },
       {
         "rank_asset": 11,
@@ -337,9 +411,9 @@
         "asset_usd_b": 397.45,
         "equity_usd_b": 28.8,
         "tier1_usd_b": 20.32,
-        "beta_proxy": 1.3507,
-        "lrmes": 0.4984,
-        "srisk_usd_b": 16.2
+        "beta_proxy": 1.3517,
+        "lrmes": 0.4987,
+        "srisk_usd_b": 16.21
       },
       {
         "rank_asset": 12,
@@ -348,8 +422,8 @@
         "asset_usd_b": 392.89,
         "equity_usd_b": 28.51,
         "tier1_usd_b": 21.59,
-        "beta_proxy": 1.3497,
-        "lrmes": 0.4982,
+        "beta_proxy": 1.3507,
+        "lrmes": 0.4984,
         "srisk_usd_b": 15.99
       },
       {
@@ -359,9 +433,9 @@
         "asset_usd_b": 685.33,
         "equity_usd_b": 67.83,
         "tier1_usd_b": 64.0,
-        "beta_proxy": 1.1558,
-        "lrmes": 0.4459,
-        "srisk_usd_b": 14.82
+        "beta_proxy": 1.1567,
+        "lrmes": 0.4461,
+        "srisk_usd_b": 14.84
       },
       {
         "rank_asset": 8,
@@ -370,9 +444,9 @@
         "asset_usd_b": 622.2,
         "equity_usd_b": 61.5,
         "tier1_usd_b": 54.22,
-        "beta_proxy": 1.1565,
-        "lrmes": 0.4461,
-        "srisk_usd_b": 13.52
+        "beta_proxy": 1.1574,
+        "lrmes": 0.4464,
+        "srisk_usd_b": 13.53
       },
       {
         "rank_asset": 16,
@@ -381,8 +455,8 @@
         "asset_usd_b": 258.63,
         "equity_usd_b": 17.39,
         "tier1_usd_b": 17.24,
-        "beta_proxy": 1.4025,
-        "lrmes": 0.5115,
+        "beta_proxy": 1.4035,
+        "lrmes": 0.5118,
         "srisk_usd_b": 11.49
       },
       {
@@ -392,8 +466,8 @@
         "asset_usd_b": 246.71,
         "equity_usd_b": 17.52,
         "tier1_usd_b": 26.93,
-        "beta_proxy": 1.3647,
-        "lrmes": 0.502,
+        "beta_proxy": 1.3657,
+        "lrmes": 0.5022,
         "srisk_usd_b": 10.31
       },
       {
@@ -403,16 +477,16 @@
         "asset_usd_b": 430.13,
         "equity_usd_b": 41.27,
         "tier1_usd_b": 42.12,
-        "beta_proxy": 1.1738,
-        "lrmes": 0.451,
-        "srisk_usd_b": 10.26
+        "beta_proxy": 1.1747,
+        "lrmes": 0.4512,
+        "srisk_usd_b": 10.27
       }
     ]
   },
   "empirical_eisenberg_noe": [
     {
       "key": "dense_maxent",
-      "label": "Dense MaxEnt RAS (100%)",
+      "label": "Dense MaxEnt RAS (100.0%)",
       "density": 1.0,
       "active_links": 2450,
       "mean_row_hhi": 0.1674,
@@ -425,6 +499,8 @@
       "mean_contagion_defaults": 1.0643,
       "p99_contagion_defaults": 28.0,
       "max_contagion_defaults": 37,
+      "scenarios_with_contagion": 1217,
+      "regime_b_scenarios_with_contagion": 926,
       "pct_scenarios_with_contagion": 12.17,
       "mean_shortfall_usd_b": 114.679,
       "p99_shortfall_usd_b": 1609.09,
@@ -432,7 +508,7 @@
       "mean_equity_loss_usd_b": 307.25,
       "p99_equity_loss_usd_b": 1663.32,
       "mean_picard_rounds": 6.82,
-      "max_picard_rounds": 200,
+      "max_picard_rounds": 206,
       "top5_default_freq": [
         {
           "name": "STATE STREET BANK&TRUST CO",
@@ -457,8 +533,8 @@
       ]
     },
     {
-      "key": "medium_50",
-      "label": "Medium Density RAS (~52%)",
+      "key": "medium_65",
+      "label": "Medium Density RAS (64.5%)",
       "density": 0.6449,
       "active_links": 1580,
       "mean_row_hhi": 0.184,
@@ -471,6 +547,8 @@
       "mean_contagion_defaults": 1.086,
       "p99_contagion_defaults": 28.0,
       "max_contagion_defaults": 37,
+      "scenarios_with_contagion": 1214,
+      "regime_b_scenarios_with_contagion": 924,
       "pct_scenarios_with_contagion": 12.14,
       "mean_shortfall_usd_b": 114.613,
       "p99_shortfall_usd_b": 1609.39,
@@ -504,7 +582,7 @@
     },
     {
       "key": "sparse_core_periph",
-      "label": "Sparse Core-Periphery RAS (~27%)",
+      "label": "Sparse Core-Periphery RAS (26.3%)",
       "density": 0.2629,
       "active_links": 644,
       "mean_row_hhi": 0.26,
@@ -517,14 +595,16 @@
       "mean_contagion_defaults": 1.0831,
       "p99_contagion_defaults": 28.0,
       "max_contagion_defaults": 37,
+      "scenarios_with_contagion": 1201,
+      "regime_b_scenarios_with_contagion": 917,
       "pct_scenarios_with_contagion": 12.01,
       "mean_shortfall_usd_b": 113.637,
       "p99_shortfall_usd_b": 1610.35,
       "max_shortfall_usd_b": 1657.39,
       "mean_equity_loss_usd_b": 307.22,
       "p99_equity_loss_usd_b": 1663.32,
-      "mean_picard_rounds": 6.497,
-      "max_picard_rounds": 200,
+      "mean_picard_rounds": 6.499,
+      "max_picard_rounds": 223,
       "top5_default_freq": [
         {
           "name": "STATE STREET BANK&TRUST CO",

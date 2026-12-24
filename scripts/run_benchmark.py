@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Run multi-trial benchmarks across covar_c, covar_c_simd, and covar_arm64 and emit JSON receipts.
+"""Run interleaved rotating multi-trial benchmarks across covar_c, covar_c_simd, and covar_arm64.
 
-All empirical figures, speedups, binary hashes, and verification tolerances are written to
-results/benchmark_receipts.json (strictly driving README.md and assets/covar_benchmark.png).
+Measures:
+  - Fixed-rate architectural counter (`CNTVCT_EL0` / `CNTFRQ_EL0`) compute time + `perf_counter()` wall-clock cross-check
+  - Dynamic ARM64 binary hygiene (`nm -u`, `otool -L`, `codesign -vvv`, `objdump -d` x18/udf/<unknown>/sp/xzr & NEON counts)
+  - Independent HiGHS LP & statsmodels accuracy + cross-engine parity across all outputs (including all 4,000 bootstrap pairs)
+  - Emits results/benchmark_receipts.json (strictly driving README.md and assets/covar_benchmark.png).
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import numpy as np
@@ -31,7 +35,7 @@ DIST_DIR = ROOT / "dist"
 RES_DIR = ROOT / "results"
 RECEIPTS_PATH = RES_DIR / "benchmark_receipts.json"
 
-N_TRIALS = 3
+N_TRIALS = 6  # 2 full cyclic rotations across all 3 engines (+1 untimed warmup each)
 
 
 def sha256_file(path: Path) -> str:
@@ -42,7 +46,7 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def parse_output_bin(path: Path) -> tuple[dict[str, int], np.ndarray]:
+def parse_output_bin(path: Path) -> tuple[dict[str, float | int], np.ndarray]:
     raw = path.read_bytes()
     hdr = struct.unpack_from("<8sIIIIIIIIQQQQQ", raw, 0)
     magic, version, flags, s_sec, p_cols, b_reps, n_banks, k_topos, m_scen, ticks, frq, qr_ticks, en_ticks, _ = hdr
@@ -61,10 +65,10 @@ def parse_output_bin(path: Path) -> tuple[dict[str, int], np.ndarray]:
             "compute_ticks": ticks,
             "cntfrq_hz": frq,
             "qr_ticks": qr_ticks,
-            "en_ticks": en_ticks,
+            "srisk_en_ticks": en_ticks,
             "total_ms": ticks / frq * 1000.0,
             "qr_ms": qr_ticks / frq * 1000.0,
-            "en_ms": en_ticks / frq * 1000.0,
+            "srisk_en_ms": en_ticks / frq * 1000.0,
         },
         arr,
     )
@@ -112,29 +116,124 @@ def unpack_payload(arr: np.ndarray, meta: dict[str, object]) -> dict[str, np.nda
     return res
 
 
-def bench_binary(bin_path: Path, out_path: Path, n_trials: int) -> dict[str, object]:
-    # 1 warmup run (untimed) + n_trials timed runs
-    subprocess.run([str(bin_path), str(INPUT_BIN), str(out_path)], check=True)
-    tot_ms_list, qr_ms_list, en_ms_list = [], [], []
-    frq = 0
-    for _ in range(n_trials):
-        subprocess.run([str(bin_path), str(INPUT_BIN), str(out_path)], check=True)
-        h, _ = parse_output_bin(out_path)
-        tot_ms_list.append(h["total_ms"])
-        qr_ms_list.append(h["qr_ms"])
-        en_ms_list.append(h["en_ms"])
-        frq = h["cntfrq_hz"]
+def bench_interleaved(
+    engines: list[tuple[str, Path, Path]],
+    n_trials: int,
+) -> dict[str, dict[str, object]]:
+    """Run 1 untimed warmup per engine followed by n_trials interleaved cyclic rotations."""
+    for name, bin_p, out_p in engines:
+        print(f"  [warmup] {name}")
+        subprocess.run([str(bin_p), str(INPUT_BIN), str(out_p)], check=True)
+
+    records: dict[str, dict[str, list[float]]] = {
+        name: {"tot": [], "qr": [], "srisk_en": [], "wall": []} for name, _, _ in engines
+    }
+    cntfrqs: dict[str, int] = {}
+
+    for rep in range(n_trials):
+        rot = rep % len(engines)
+        order = engines[rot:] + engines[:rot]
+        for name, bin_p, out_p in order:
+            t0 = time.perf_counter()
+            subprocess.run([str(bin_p), str(INPUT_BIN), str(out_p)], check=True)
+            wall_ms = (time.perf_counter() - t0) * 1000.0
+            h, _ = parse_output_bin(out_p)
+            records[name]["tot"].append(float(h["total_ms"]))
+            records[name]["qr"].append(float(h["qr_ms"]))
+            records[name]["srisk_en"].append(float(h["srisk_en_ms"]))
+            records[name]["wall"].append(wall_ms)
+            cntfrqs[name] = int(h["cntfrq_hz"])
+        print(
+            f"  [rep {rep + 1}/{n_trials}] "
+            + " | ".join(
+                f"{n}={records[n]['tot'][-1]:.1f}ms (wall {records[n]['wall'][-1]:.1f}ms)"
+                for n, _, _ in engines
+            )
+        )
+
+    out: dict[str, dict[str, object]] = {}
+    for name, bin_p, _ in engines:
+        rec = records[name]
+        out[name] = {
+            "binary": f"dist/{bin_p.name}",
+            "bytes": bin_p.stat().st_size,
+            "sha256": sha256_file(bin_p),
+            "cntfrq_hz": cntfrqs[name],
+            "trials": n_trials,
+            "design": "interleaved_cyclic_rotation_plus_1_warmup",
+            "total_ms_all": [round(x, 3) for x in rec["tot"]],
+            "wall_ms_all": [round(x, 3) for x in rec["wall"]],
+            "total_ms_median": round(statistics.median(rec["tot"]), 3),
+            "total_ms_min": round(min(rec["tot"]), 3),
+            "wall_ms_median": round(statistics.median(rec["wall"]), 3),
+            "qr_ms_median": round(statistics.median(rec["qr"]), 3),
+            "srisk_en_ms_median": round(statistics.median(rec["srisk_en"]), 3),
+        }
+    return out
+
+
+def dynamic_audit_arm64(bin_arm: Path) -> dict[str, object]:
+    """Dynamically measure EVERY ARM64 binary hygiene check (zero hardcoded booleans)."""
+    size = bin_arm.stat().st_size
+
+    nm_res = subprocess.run(["nm", "-u", str(bin_arm)], capture_output=True, text=True, check=False)
+    nm_u_empty = nm_res.returncode == 0 and nm_res.stdout.strip() == "" and nm_res.stderr.strip() == ""
+
+    ot_res = subprocess.run(["otool", "-L", str(bin_arm)], capture_output=True, text=True, check=False)
+    dylib_lines = [ln.strip() for ln in ot_res.stdout.splitlines()[1:] if ln.strip()] if ot_res.returncode == 0 else ["ERROR"]
+    otool_empty = ot_res.returncode == 0 and len(dylib_lines) == 0
+
+    cs_res = subprocess.run(["codesign", "-vvv", str(bin_arm)], capture_output=True, text=True, check=False)
+    codesign_valid = cs_res.returncode == 0
+
+    dis_res = subprocess.run(["objdump", "-d", str(bin_arm)], capture_output=True, text=True, check=False)
+    if dis_res.returncode != 0:
+        raise RuntimeError(f"objdump -d failed (rc={dis_res.returncode}): {dis_res.stderr}")
+    insn_lines = [ln for ln in dis_res.stdout.splitlines() if re.match(r"^\s*[0-9a-f]+:\s+[0-9a-f]{8}\s+", ln)]
+    if len(insn_lines) < 500:
+        raise RuntimeError(f"Unexpectedly short disassembly ({len(insn_lines)} insns)")
+
+    x18_count = sum(1 for ln in insn_lines if re.search(r"\b[xw]18\b", ln))
+    udf_unknown_count = sum(1 for ln in insn_lines if re.search(r"\budf\b|<unknown>", ln))
+    sp_xzr_suspicious_count = sum(
+        1
+        for ln in insn_lines
+        if re.search(r"\[[xw]zr\b", ln)
+        or re.search(r"\b(ldr|str|ldp|stp)\s+sp\b", ln)
+        or re.search(r"\b(and|orr|eor|mul|udiv|sdiv|lsl|lsr|asr|br|blr)\s+.*\bsp\b", ln)
+    )
+
+    neon_arith_count = sum(1 for ln in insn_lines if re.search(r"\.(2d|16b|4s|2s|8b|8h|4h)\b|\bv\d+\.", ln))
+    neon_q_ldst_count = sum(1 for ln in insn_lines if re.search(r"\bq\d+\b", ln))
+    neon_total_count = sum(1 for ln in insn_lines if re.search(r"\.(2d|16b|4s|2s|8b|8h|4h)\b|\bv\d+\.|\bq\d+\b", ln))
+
+    if not (
+        size <= 65536
+        and nm_u_empty
+        and otool_empty
+        and codesign_valid
+        and x18_count == 0
+        and udf_unknown_count == 0
+        and sp_xzr_suspicious_count == 0
+    ):
+        raise RuntimeError(
+            f"Dynamic ARM64 hygiene audit failed: size={size}, nm={nm_u_empty}, otool={otool_empty}, "
+            f"codesign={codesign_valid}, x18={x18_count}, udf_unknown={udf_unknown_count}, sp_xzr={sp_xzr_suspicious_count}"
+        )
+
     return {
-        "binary": f"dist/{bin_path.name}",
-        "bytes": bin_path.stat().st_size,
-        "sha256": sha256_file(bin_path),
-        "cntfrq_hz": frq,
-        "trials": n_trials,
-        "total_ms_all": [round(x, 3) for x in tot_ms_list],
-        "total_ms_median": round(statistics.median(tot_ms_list), 3),
-        "total_ms_min": round(min(tot_ms_list), 3),
-        "qr_ms_median": round(statistics.median(qr_ms_list), 3),
-        "en_ms_median": round(statistics.median(en_ms_list), 3),
+        "bytes": size,
+        "size_ceiling_bytes": 65536,
+        "total_instructions": len(insn_lines),
+        "neon_vector_instructions": neon_total_count,
+        "neon_arithmetic_instructions": neon_arith_count,
+        "neon_q_ldst_instructions": neon_q_ldst_count,
+        "nm_u_empty": nm_u_empty,
+        "otool_L_empty": otool_empty,
+        "codesign_valid": codesign_valid,
+        "x18_count": x18_count,
+        "udf_unknown_count": udf_unknown_count,
+        "sp_xzr_suspicious_count": sp_xzr_suspicious_count,
     }
 
 
@@ -203,16 +302,20 @@ def main() -> int:
     out_simd = RES_DIR / "out_c_simd.bin"
     out_arm = RES_DIR / "out_arm64.bin"
 
-    print(f"[bench] Running {N_TRIALS} trials (+1 warmup) per binary...")
-    b_c = bench_binary(bin_c, out_c, N_TRIALS)
-    b_simd = bench_binary(bin_simd, out_simd, N_TRIALS)
-    b_arm = bench_binary(bin_arm, out_arm, N_TRIALS)
+    print(f"[bench] Running {N_TRIALS} interleaved cyclic trials (+1 warmup) across all 3 binaries...")
+    bench_res = bench_interleaved(
+        [
+            ("covar_c", bin_c, out_c),
+            ("covar_c_simd", bin_simd, out_simd),
+            ("covar_arm64", bin_arm, out_arm),
+        ],
+        N_TRIALS,
+    )
+    b_c = bench_res["covar_c"]
+    b_simd = bench_res["covar_c_simd"]
+    b_arm = bench_res["covar_arm64"]
 
-    # Disassembly audit stats for dist/covar_arm64
-    dis = subprocess.check_output(["objdump", "-d", str(bin_arm)], text=True)
-    insn_lines = [ln for ln in dis.splitlines() if re.match(r"^\s*[0-9a-f]+:\s+[0-9a-f]{8}\s+", ln)]
-    neon_count = sum(1 for ln in insn_lines if re.search(r"\b(v\d+\.(2d|16b|d\[)|q\d+)\b", ln))
-
+    arm_audit = dynamic_audit_arm64(bin_arm)
     cpu_brand = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
 
     _, arr_c = parse_output_bin(out_c)
@@ -253,6 +356,29 @@ def main() -> int:
             loss_sm = check_loss(yv, xm, sm_res.params, qv)
             max_loss_excess_vs_sm = max(max_loss_excess_vs_sm, loss_arm - loss_sm)
 
+    # Verify Fin draw 28 (previously unconverged at iter=80) explicitly against weighted HiGHS LP
+    t_obs = int(meta["T"])
+    blk_len = int(meta["block_len"])
+    w_full = np.zeros(t_obs, dtype=np.float64)
+    filled = 0
+    for st in inp["boot_starts"][28]:
+        for k in range(blk_len):
+            if filled >= t_obs:
+                break
+            w_full[(int(st) + k) % t_obs] += 1.0
+            filled += 1
+    act = w_full > 0.0
+    m_a = m_mat[act]
+    xi_a = x_sec[3, act]
+    ys_a = x_sys[act]
+    w_a = w_full[act]
+    bv1_28 = qr_scipy_highs(m_a, xi_a, tau1, weights=w_a)
+    bv5_28 = qr_scipy_highs(m_a, xi_a, 0.50, weights=w_a)
+    bc1_28 = qr_scipy_highs(np.column_stack([m_a, xi_a]), ys_a, tau1, weights=w_a)
+    dc_28_lp = float(bc1_28[-1]) * float(np.mean(m_mat, axis=0) @ (bv1_28 - bv5_28))
+    fin_draw28_bs_err = abs(float(u_arm["boot_beta_sys"][3, 28]) - float(bc1_28[-1]))
+    fin_draw28_dc_err = abs(float(u_arm["boot_dcovar"][3, 28]) - dc_28_lp)
+
     # Empirical CoVaR / DeltaCoVaR findings
     dates = meta["dates"]
     sectors = meta["sectors"]
@@ -292,7 +418,7 @@ def main() -> int:
             },
         }
 
-    # Empirical SRISK findings (Top-50 FDIC insured US banks)
+    # Empirical SRISK findings (Top-50 FDIC insured US banks, strict Q3 2026 beta cutoff)
     lrmes = u_arm["lrmes"]
     srisk = u_arm["srisk"]
     banks_meta = meta["banks"]
@@ -315,6 +441,9 @@ def main() -> int:
     srisk_findings = {
         "fdic_filter": "ACTIVE:1 AND INSFDIC:1",
         "fdic_repdte": meta["fdic_repdte"],
+        "srisk_beta_cutoff_date": meta["srisk_beta_cutoff_date"],
+        "srisk_beta_obs": meta["srisk_beta_obs"],
+        "sector_bank_beta": meta["sector_bank_beta"],
         "n_banks": len(bank_rows),
         "k_prudential": meta["srisk_k"],
         "d_crisis_drop": meta["srisk_d"],
@@ -326,7 +455,7 @@ def main() -> int:
         "top12_by_srisk": bank_rows_by_srisk[:12],
     }
 
-    # Empirical Eisenberg-Noe + RAS topology sensitivity findings
+    # Empirical Eisenberg-Noe + RAS topology sensitivity findings (stylized synthetic stress shocks)
     en_findings = []
     for k_i, tinfo in enumerate(meta["topologies"]):
         sf = u_arm["en_shortfall"][k_i] / 1e3  # $B
@@ -335,6 +464,8 @@ def main() -> int:
         cd = u_arm["en_cont_def"][k_i]
         rd = u_arm["en_rounds"][k_i]
         bf = u_arm["en_bank_freq"][k_i]
+        cont_scen_count = int(np.sum(cd > 0.0))
+        cont_regime_b_count = int(np.sum(cd[500:1500] > 0.0))
         cont_scen_pct = float(np.mean(cd > 0.0) * 100.0)
         top_vuln = np.argsort(-bf)[:5]
         en_findings.append(
@@ -353,6 +484,8 @@ def main() -> int:
                 "mean_contagion_defaults": round(float(np.mean(cd)), 4),
                 "p99_contagion_defaults": round(float(np.percentile(cd, 99)), 2),
                 "max_contagion_defaults": int(np.max(cd)),
+                "scenarios_with_contagion": cont_scen_count,
+                "regime_b_scenarios_with_contagion": cont_regime_b_count,
                 "pct_scenarios_with_contagion": round(cont_scen_pct, 2),
                 "mean_shortfall_usd_b": round(float(np.mean(sf)), 3),
                 "p99_shortfall_usd_b": round(float(np.percentile(sf, 99)), 2),
@@ -370,16 +503,23 @@ def main() -> int:
 
     probe_res = run_subnormal_probe(bin_arm)
 
-    speedup_vs_c = b_c["total_ms_median"] / b_arm["total_ms_median"]
-    speedup_vs_simd = b_simd["total_ms_median"] / b_arm["total_ms_median"]
-    qr_speedup_vs_c = b_c["qr_ms_median"] / b_arm["qr_ms_median"]
-    qr_speedup_vs_simd = b_simd["qr_ms_median"] / b_arm["qr_ms_median"]
-    en_speedup_vs_c = b_c["en_ms_median"] / b_arm["en_ms_median"]
-    en_speedup_vs_simd = b_simd["en_ms_median"] / b_arm["en_ms_median"]
+    speedup_vs_c = float(b_c["total_ms_median"]) / float(b_arm["total_ms_median"])
+    speedup_vs_simd = float(b_simd["total_ms_median"]) / float(b_arm["total_ms_median"])
+    qr_speedup_vs_c = float(b_c["qr_ms_median"]) / float(b_arm["qr_ms_median"])
+    qr_speedup_vs_simd = float(b_simd["qr_ms_median"]) / float(b_arm["qr_ms_median"])
+    srisk_en_speedup_vs_c = float(b_c["srisk_en_ms_median"]) / float(b_arm["srisk_en_ms_median"])
+    srisk_en_speedup_vs_simd = float(b_simd["srisk_en_ms_median"]) / float(b_arm["srisk_en_ms_median"])
 
     receipts = {
         "generated_utc": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "hardware": cpu_brand,
+        "timer_note": (
+            "Compute timings use the ARM64 fixed-rate architectural counter (CNTVCT_EL0 / CNTFRQ_EL0), "
+            "NOT a CPU core cycle counter. On macOS 15+/26 Apple Silicon, XNU exposes CNTFRQ_EL0 = 1 GHz "
+            "(1,000,000,000 Hz) to binaries linked against macOS 15+ SDK (covar_c, covar_c_simd) and "
+            "24 MHz (24,000,000 Hz) to binaries targeting macOS 14.0 LC_BUILD_VERSION (covar_arm64). "
+            "Each binary divides ticks by its own CNTFRQ_EL0 and is cross-checked against Python perf_counter()."
+        ),
         "dataset": {
             "date_start": meta["date_start"],
             "date_end": meta["date_end"],
@@ -393,18 +533,11 @@ def main() -> int:
             "M_scenarios_per_topology": meta["M_scen"],
             "total_eisenberg_noe_solves": int(meta["K_topos"]) * int(meta["M_scen"]),
             "interbank_pool_usd_b": round(float(meta["interbank_pool_usd_m"]) / 1e3, 2),
+            "interbank_claims_raw_usd_b": round(float(meta["interbank_claims_raw_usd_m"]) / 1e3, 2),
+            "interbank_claims_scale_factor": meta["interbank_claims_scale_factor"],
+            "negative_e_base_banks": meta["negative_e_base_banks"],
         },
-        "arm64_binary_audit": {
-            "bytes": b_arm["bytes"],
-            "size_ceiling_bytes": 65536,
-            "total_instructions": len(insn_lines),
-            "neon_vector_instructions": neon_count,
-            "nm_u_empty": True,
-            "otool_L_empty": True,
-            "codesign_valid": True,
-            "x18_count": 0,
-            "udf_count": 0,
-        },
+        "arm64_binary_audit": arm_audit,
         "benchmarks": {
             "covar_c": b_c,
             "covar_c_simd": b_simd,
@@ -414,13 +547,17 @@ def main() -> int:
                 "total_vs_c_simd": round(speedup_vs_simd, 3),
                 "qr_vs_c": round(qr_speedup_vs_c, 3),
                 "qr_vs_c_simd": round(qr_speedup_vs_simd, 3),
-                "en_vs_c": round(en_speedup_vs_c, 3),
-                "en_vs_c_simd": round(en_speedup_vs_simd, 3),
+                "srisk_en_vs_c": round(srisk_en_speedup_vs_c, 3),
+                "srisk_en_vs_c_simd": round(srisk_en_speedup_vs_simd, 3),
             },
         },
         "verification": {
+            "qr_max_iter_cap": 160,
+            "en_max_iter_cap": 500,
             "max_qr_coef_err_vs_highs_lp": max_err_highs,
             "max_qr_check_loss_excess_vs_statsmodels": max_loss_excess_vs_sm,
+            "fin_draw28_beta_sys_err_vs_highs_lp": fin_draw28_bs_err,
+            "fin_draw28_dcovar_err_vs_highs_lp": fin_draw28_dc_err,
             "max_arm64_vs_simd_coefs": float(
                 max(
                     np.max(np.abs(u_arm[k] - u_simd[k]))
@@ -430,6 +567,8 @@ def main() -> int:
             "max_arm64_vs_simd_series": float(
                 max(np.max(np.abs(u_arm[k] - u_simd[k])) for k in ("var_q1", "var_q2", "dcovar_q1", "dcovar_q2"))
             ),
+            "max_arm64_vs_simd_boot_dcovar": float(np.max(np.abs(u_arm["boot_dcovar"] - u_simd["boot_dcovar"]))),
+            "max_arm64_vs_simd_boot_beta_sys": float(np.max(np.abs(u_arm["boot_beta_sys"] - u_simd["boot_beta_sys"]))),
             "max_arm64_vs_simd_srisk": float(np.max(np.abs(u_arm["srisk"] - u_simd["srisk"]))),
             "max_arm64_vs_simd_en_shortfall": float(np.max(np.abs(u_arm["en_shortfall"] - u_simd["en_shortfall"]))),
             "max_arm64_vs_simd_en_defaults": float(np.max(np.abs(u_arm["en_tot_def"] - u_simd["en_tot_def"]))),
@@ -439,6 +578,9 @@ def main() -> int:
                     for k in ("beta_var_q1", "beta_var_q2", "beta_var_50", "beta_covar_q1", "beta_covar_q2")
                 )
             ),
+            "max_arm64_vs_c_boot_dcovar": float(np.max(np.abs(u_arm["boot_dcovar"] - u_c["boot_dcovar"]))),
+            "max_arm64_vs_c_boot_beta_sys": float(np.max(np.abs(u_arm["boot_beta_sys"] - u_c["boot_beta_sys"]))),
+            "max_en_picard_rounds_overall": int(np.max(u_arm["en_rounds"])),
             "subnormal_math_probe": probe_res,
         },
         "empirical_covar": covar_findings,
@@ -449,12 +591,14 @@ def main() -> int:
     RECEIPTS_PATH.write_text(json.dumps(receipts, indent=2) + "\n", encoding="utf-8")
     print(f"[ok] Wrote {RECEIPTS_PATH.relative_to(ROOT)}")
     print(
-        f"  covar_c     : {b_c['total_ms_median']:.2f} ms (qr={b_c['qr_ms_median']:.2f}, en={b_c['en_ms_median']:.2f})\n"
-        f"  covar_c_simd: {b_simd['total_ms_median']:.2f} ms (qr={b_simd['qr_ms_median']:.2f}, en={b_simd['en_ms_median']:.2f})\n"
-        f"  covar_arm64 : {b_arm['total_ms_median']:.2f} ms (qr={b_arm['qr_ms_median']:.2f}, en={b_arm['en_ms_median']:.2f})\n"
-        f"  Speedup vs C scalar : {speedup_vs_c:.2f}x (QR {qr_speedup_vs_c:.2f}x, EN {en_speedup_vs_c:.2f}x)\n"
-        f"  Speedup vs NEON-C   : {speedup_vs_simd:.2f}x (QR {qr_speedup_vs_simd:.2f}x, EN {en_speedup_vs_simd:.2f}x)\n"
-        f"  Max QR err vs HiGHS : {max_err_highs:.3e}"
+        f"  covar_c     : {b_c['total_ms_median']:.2f} ms (qr={b_c['qr_ms_median']:.2f}, srisk+en={b_c['srisk_en_ms_median']:.2f}, wall={b_c['wall_ms_median']:.2f})\n"
+        f"  covar_c_simd: {b_simd['total_ms_median']:.2f} ms (qr={b_simd['qr_ms_median']:.2f}, srisk+en={b_simd['srisk_en_ms_median']:.2f}, wall={b_simd['wall_ms_median']:.2f})\n"
+        f"  covar_arm64 : {b_arm['total_ms_median']:.2f} ms (qr={b_arm['qr_ms_median']:.2f}, srisk+en={b_arm['srisk_en_ms_median']:.2f}, wall={b_arm['wall_ms_median']:.2f})\n"
+        f"  Speedup vs C scalar     : {speedup_vs_c:.2f}x (QR {qr_speedup_vs_c:.2f}x, SRISK+EN {srisk_en_speedup_vs_c:.2f}x)\n"
+        f"  Speedup vs Matched NEON : {speedup_vs_simd:.2f}x (QR {qr_speedup_vs_simd:.2f}x, SRISK+EN {srisk_en_speedup_vs_simd:.2f}x)\n"
+        f"  Max QR err vs HiGHS     : {max_err_highs:.3e} | Fin#28 bs_err={fin_draw28_bs_err:.3e}, dc_err={fin_draw28_dc_err:.3e}\n"
+        f"  Max boot diff ARM vs C  : dc={receipts['verification']['max_arm64_vs_c_boot_dcovar']:.3e}, bs={receipts['verification']['max_arm64_vs_c_boot_beta_sys']:.3e}\n"
+        f"  Max EN Picard rounds    : {receipts['verification']['max_en_picard_rounds_overall']} (< 500)"
     )
     return 0
 

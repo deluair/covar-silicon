@@ -5,7 +5,7 @@ Primary Sources (100% public, no API keys, zero mock data):
   1. Kenneth French Data Library:
        - 49_Industry_Portfolios_Daily_CSV.zip (Banks, Insur, RlEst, Fin)
        - F-F_Research_Data_Factors_daily_CSV.zip (Mkt-RF, RF -> total Market return)
-  2. FRED (Federal Reserve Economic Data) Adrian-Brunnermeier (2016) Macro State Variables:
+  2. FRED (Federal Reserve Economic Data) Adrian-Brunnermeier-style Macro State Variables:
        - VIXCLS  (CBOE Volatility Index)
        - DTB3    (3-Month Treasury Bill Secondary Market Rate)
        - DGS10   (Market Yield on U.S. Treasury Securities at 10-Year Constant Maturity)
@@ -20,9 +20,10 @@ Primary Sources (100% public, no API keys, zero mock data):
          (ASSET, EQTOT, RBCT1, DEP, LIAB, FREPO, FREPP, CHBAL, OTHBRF, NETINC).
 
 CLI:
-  --download : Fetch raw datasets (skipping existing valid files unless --refresh) and write data/manifest.json.
+  --download : Fetch missing raw datasets (refuses to re-pin corrupted existing files unless --repin).
   --refresh  : Force re-download of all raw datasets and overwrite data/manifest.json.
-  --verify   : Strictly read-only fail-closed check against data/manifest.json and exact raw file set.
+  --pin-processed : Update the pinned processed input binary hash in data/manifest.json after prepare_data.py.
+  --verify   : Strictly read-only fail-closed check against data/manifest.json (raw files + processed input).
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = ROOT / "data" / "raw"
+PROC_INPUT = ROOT / "data" / "processed" / "covar_input.bin"
 MANIFEST_PATH = ROOT / "data" / "manifest.json"
 
 FDIC_REPDTE = "20260930"
@@ -176,10 +178,57 @@ def download_one(url: str, dest: Path) -> None:
             tmp.unlink()
 
 
-def do_download(refresh: bool) -> int:
+def validate_fdic_json(fdic_path: Path) -> str | None:
+    """Strictly validate FDIC top-50 insured bank Call Report snapshot beyond row count."""
+    try:
+        payload = json.loads(fdic_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return f"unreadable FDIC JSON: {exc}"
+    rows = payload.get("data")
+    if not isinstance(rows, list) or len(rows) != 50:
+        return f"expected 50 FDIC insured banks, got {len(rows) if isinstance(rows, list) else 'invalid'}"
+    certs: set[int] = set()
+    prev_asset = float("inf")
+    for idx, r in enumerate(rows):
+        d = r.get("data") if isinstance(r, dict) else None
+        if not isinstance(d, dict):
+            return f"malformed FDIC row {idx}"
+        if str(d.get("REPDTE")) != FDIC_REPDTE:
+            return f"FDIC row {idx} REPDTE={d.get('REPDTE')} != {FDIC_REPDTE}"
+        cert = int(d["CERT"])
+        if cert in certs:
+            return f"duplicate FDIC CERT {cert}"
+        certs.add(cert)
+        asset = float(d["ASSET"])
+        eqtot = float(d["EQTOT"])
+        rbct1 = float(d["RBCT1"])
+        liab = float(d["LIAB"])
+        if asset <= 0.0 or eqtot <= 0.0 or rbct1 <= 0.0 or liab < 0.0:
+            return f"non-positive balance-sheet field in FDIC CERT {cert}"
+        if asset > prev_asset + 1e-6:
+            return f"FDIC rows not sorted descending by ASSET at row {idx}"
+        prev_asset = asset
+    return None
+
+
+def do_download(refresh: bool, repin: bool = False) -> int:
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     sources = build_sources()
     entries: list[dict[str, object]] = []
+
+    # Load existing pinned hashes so --download NEVER silently re-pins a corrupted file without --repin
+    existing_pins: dict[str, str] = {}
+    existing_processed: dict[str, object] | None = None
+    if MANIFEST_PATH.is_file():
+        try:
+            old_m = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+            for e in old_m.get("files", []):
+                if isinstance(e, dict) and "filename" in e and "sha256" in e:
+                    existing_pins[str(e["filename"])] = str(e["sha256"])
+            if isinstance(old_m.get("processed_input"), dict):
+                existing_processed = old_m["processed_input"]
+        except (OSError, json.JSONDecodeError):
+            pass
 
     # Remove any unexpected leftover files in data/raw when downloading/refreshing
     for p in list(RAW_DIR.iterdir()):
@@ -192,6 +241,15 @@ def do_download(refresh: bool) -> int:
             print(f"[fetch] {item['filename']} <- {item['source']}")
             download_one(item["url"], dest)
         else:
+            actual_sha = sha256_file(dest)
+            pinned_sha = existing_pins.get(item["filename"])
+            if pinned_sha and actual_sha != pinned_sha and not repin:
+                print(
+                    f"ERROR: existing {item['filename']} SHA-256 differs from data/manifest.json; "
+                    f"refusing to re-pin corrupted file without --repin or --refresh",
+                    file=sys.stderr,
+                )
+                return 1
             print(f"[keep]  {item['filename']} ({dest.stat().st_size} B)")
 
         size = dest.stat().st_size
@@ -208,15 +266,14 @@ def do_download(refresh: bool) -> int:
             }
         )
 
-    # Sanity-validate the FDIC JSON strictly has 50 insured banks with ACTIVE:1 AND INSFDIC:1
+    # Strictly validate the FDIC JSON (50 distinct insured banks, REPDTE, sorted ASSET, positive capital)
     fdic_path = RAW_DIR / f"fdic_top50_insured_{FDIC_REPDTE}.json"
-    fdic_payload = json.loads(fdic_path.read_text(encoding="utf-8"))
-    rows = fdic_payload.get("data", [])
-    if len(rows) != 50:
-        print(f"ERROR: Expected 50 FDIC insured banks, got {len(rows)}", file=sys.stderr)
+    fdic_err = validate_fdic_json(fdic_path)
+    if fdic_err is not None:
+        print(f"ERROR: {fdic_err}", file=sys.stderr)
         return 1
 
-    manifest = {
+    manifest: dict[str, object] = {
         "schema_version": 1,
         "generated_utc": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "fdic_filter": FDIC_FILTER,
@@ -224,13 +281,40 @@ def do_download(refresh: bool) -> int:
         "file_count": len(entries),
         "files": entries,
     }
+    if PROC_INPUT.is_file() and (repin or refresh or existing_processed is None):
+        manifest["processed_input"] = {
+            "relpath": "data/processed/covar_input.bin",
+            "bytes": PROC_INPUT.stat().st_size,
+            "sha256": sha256_file(PROC_INPUT),
+        }
+    elif existing_processed is not None:
+        manifest["processed_input"] = existing_processed
+
     MANIFEST_PATH.parent.mkdir(parents=True, exist_ok=True)
     MANIFEST_PATH.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"[ok] Pinned {len(entries)} primary raw files in data/manifest.json")
     return 0
 
 
-def do_verify() -> int:
+def do_pin_processed() -> int:
+    """Update ONLY the processed_input pin in data/manifest.json after verifying raw files."""
+    if do_verify(check_processed=False) != 0:
+        return 1
+    if not PROC_INPUT.is_file():
+        print(f"FAIL: {PROC_INPUT} does not exist", file=sys.stderr)
+        return 1
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    manifest["processed_input"] = {
+        "relpath": "data/processed/covar_input.bin",
+        "bytes": PROC_INPUT.stat().st_size,
+        "sha256": sha256_file(PROC_INPUT),
+    }
+    MANIFEST_PATH.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(f"[ok] Pinned data/processed/covar_input.bin ({PROC_INPUT.stat().st_size:,} B) in data/manifest.json")
+    return 0
+
+
+def do_verify(check_processed: bool = True) -> int:
     """Strictly read-only, fail-closed verification of exact expected file set & SHA-256."""
     if not MANIFEST_PATH.is_file():
         print("FAIL: data/manifest.json does not exist", file=sys.stderr)
@@ -296,7 +380,31 @@ def do_verify() -> int:
             print(f"FAIL: sha256 mismatch for {fname}", file=sys.stderr)
             return 1
 
-    print(f"OK: Verified {len(entries)}/{len(EXPECTED_FILENAMES)} exact primary raw files (read-only)")
+    fdic_err = validate_fdic_json(RAW_DIR / f"fdic_top50_insured_{FDIC_REPDTE}.json")
+    if fdic_err is not None:
+        print(f"FAIL: {fdic_err}", file=sys.stderr)
+        return 1
+
+    if check_processed:
+        proc_entry = manifest.get("processed_input")
+        if not isinstance(proc_entry, dict) or proc_entry.get("relpath") != "data/processed/covar_input.bin":
+            print("FAIL: data/manifest.json missing processed_input pin for data/processed/covar_input.bin", file=sys.stderr)
+            return 1
+        if not PROC_INPUT.is_file() or PROC_INPUT.is_symlink():
+            print("FAIL: data/processed/covar_input.bin missing or symlink", file=sys.stderr)
+            return 1
+        p_size = PROC_INPUT.stat().st_size
+        if p_size != proc_entry.get("bytes") or p_size <= 0:
+            print(f"FAIL: size mismatch for covar_input.bin (actual={p_size}, manifest={proc_entry.get('bytes')})", file=sys.stderr)
+            return 1
+        if sha256_file(PROC_INPUT) != proc_entry.get("sha256"):
+            print("FAIL: sha256 mismatch for data/processed/covar_input.bin", file=sys.stderr)
+            return 1
+
+    print(
+        f"OK: Verified {len(entries)}/{len(EXPECTED_FILENAMES)} exact primary raw files"
+        + (" + processed covar_input.bin (read-only)" if check_processed else " (read-only)")
+    )
     return 0
 
 
@@ -307,12 +415,16 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--download", action="store_true", help="Download missing raw files and write manifest")
     mode.add_argument("--refresh", action="store_true", help="Force re-download all raw files and update manifest")
-    mode.add_argument("--verify", action="store_true", help="Read-only fail-closed verification of raw files")
+    mode.add_argument("--pin-processed", action="store_true", help="Pin data/processed/covar_input.bin in manifest")
+    mode.add_argument("--verify", action="store_true", help="Read-only fail-closed verification of raw + processed files")
+    parser.add_argument("--repin", action="store_true", help="Allow --download to overwrite mismatched existing pins")
     args = parser.parse_args()
 
     if args.verify:
-        return do_verify()
-    return do_download(refresh=args.refresh)
+        return do_verify(check_processed=True)
+    if args.pin_processed:
+        return do_pin_processed()
+    return do_download(refresh=args.refresh, repin=args.repin)
 
 
 if __name__ == "__main__":
