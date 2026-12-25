@@ -1823,10 +1823,9 @@ Lchol_j:
     fadd    d0, d0, d7
 Lchol_noreg:
     mul     x9, x4, x2          /* j*p */
+    cbz     x4, Lchol_k_done
     mov     x6, #0              /* k = 0..j-1 */
 Lchol_k:
-    cmp     x6, x4
-    b.hs    Lchol_k_done
     add     x10, x8, x6
     add     x11, x9, x6
     ldr     d1, [x1, x10, lsl #3]
@@ -1834,7 +1833,8 @@ Lchol_k:
     fmul    d1, d1, d2
     fsub    d0, d0, d1
     add     x6, x6, #1
-    b       Lchol_k
+    cmp     x6, x4
+    b.lo    Lchol_k
 Lchol_k_done:
     cmp     x3, x4
     b.ne    Lchol_offdiag
@@ -1888,17 +1888,17 @@ Lcs_fwd_i:
     b.hs    Lcs_bwd_start
     ldr     d0, [x1, x4, lsl #3]
     mul     x5, x4, x3          /* i*p */
+    cbz     x4, Lcs_fwd_k_done
     mov     x6, #0              /* k */
 Lcs_fwd_k:
-    cmp     x6, x4
-    b.hs    Lcs_fwd_k_done
     add     x7, x5, x6
     ldr     d1, [x0, x7, lsl #3]
     ldr     d2, [sp, x6, lsl #3]
     fmul    d1, d1, d2
     fsub    d0, d0, d1
     add     x6, x6, #1
-    b       Lcs_fwd_k
+    cmp     x6, x4
+    b.lo    Lcs_fwd_k
 Lcs_fwd_k_done:
     add     x7, x5, x4
     ldr     d1, [x0, x7, lsl #3]
@@ -1914,9 +1914,9 @@ Lcs_bwd_start:
 Lcs_bwd_i:
     ldr     d0, [sp, x4, lsl #3]
     add     x6, x4, #1          /* k = i+1..p-1 */
-Lcs_bwd_k:
     cmp     x6, x3
     b.hs    Lcs_bwd_k_done
+Lcs_bwd_k:
     mul     x7, x6, x3
     add     x7, x7, x4          /* k*p + i */
     ldr     d1, [x0, x7, lsl #3]
@@ -1924,7 +1924,8 @@ Lcs_bwd_k:
     fmul    d1, d1, d2
     fsub    d0, d0, d1
     add     x6, x6, #1
-    b       Lcs_bwd_k
+    cmp     x6, x3
+    b.lo    Lcs_bwd_k
 Lcs_bwd_k_done:
     mul     x7, x4, x3
     add     x7, x7, x4
@@ -1953,28 +1954,26 @@ Lgemv_X_beta:
     mov     x6, #0              /* byte_off = 0 */
     lsl     x7, x3, #3          /* end_bytes */
     and     x8, x7, #~31        /* vec4_end */
+    cbz     x8, Lgemv_gtail
 Lgemv_g4:
-    cmp     x6, x8
-    b.hs    Lgemv_gtail
     movi    v24.2d, #0
     movi    v25.2d, #0
     mov     x9, #0              /* j */
     add     x10, x0, x6         /* &X_col[0][t] */
 Lgemv_g4_j:
-    cmp     x9, x5
-    b.hs    Lgemv_g4_st
     ldr     d16, [x1, x9, lsl #3]
     ldp     q0, q1, [x10]
     fmla    v24.2d, v0.2d, v16.d[0]
     fmla    v25.2d, v1.2d, v16.d[0]
     add     x10, x10, x16
     add     x9, x9, #1
-    b       Lgemv_g4_j
-Lgemv_g4_st:
+    cmp     x9, x5
+    b.lo    Lgemv_g4_j
     add     x11, x2, x6
     stp     q24, q25, [x11]
     add     x6, x6, #32
-    b       Lgemv_g4
+    cmp     x6, x8
+    b.lo    Lgemv_g4
 Lgemv_gtail:
     cmp     x6, x7
     b.hs    Lgemv_ret
@@ -2012,8 +2011,8 @@ Lgemv_p8:
     mov     x14, x2             /* out_ptr */
     lsr     x15, x3, #2         /* n_vec4 = t_act / 4 */
     and     x17, x3, #3         /* tail count = t_act % 4 */
-Lgemv_p8_loop:
     cbz     x15, Lgemv_p8_tail
+Lgemv_p8_loop:
     ldp     q0, q1, [x6], #32
     ldp     q2, q3, [x7], #32
     fmul    v24.2d, v0.2d, v16.d[0]
@@ -2039,8 +2038,8 @@ Lgemv_p8_loop:
     fmla    v24.2d, v2.2d, v19.d[1]
     fmla    v25.2d, v3.2d, v19.d[1]
     stp     q24, q25, [x14], #32
-    sub     x15, x15, #1
-    b       Lgemv_p8_loop
+    subs    x15, x15, #1
+    b.ne    Lgemv_p8_loop
 Lgemv_p8_tail:
     cbz     x17, Lgemv_ret
     ldr     d0, [x6], #8
@@ -2088,8 +2087,8 @@ Lgemv_p9:
     mov     x14, x2             /* out_ptr */
     lsr     x15, x3, #2         /* n_vec4 */
     and     x17, x3, #3         /* tail */
-Lgemv_p9_loop:
     cbz     x15, Lgemv_p9_tail
+Lgemv_p9_loop:
     ldp     q0, q1, [x6], #32
     ldp     q2, q3, [x7], #32
     fmul    v24.2d, v0.2d, v16.d[0]
@@ -2118,8 +2117,8 @@ Lgemv_p9_loop:
     fmla    v24.2d, v0.2d, v20.d[0]
     fmla    v25.2d, v1.2d, v20.d[0]
     stp     q24, q25, [x14], #32
-    sub     x15, x15, #1
-    b       Lgemv_p9_loop
+    subs    x15, x15, #1
+    b.ne    Lgemv_p9_loop
 Lgemv_p9_tail:
     cbz     x17, Lgemv_ret
     ldr     d0, [x6], #8
@@ -2187,14 +2186,14 @@ Lgram_gen_k:
     movi    v17.2d, #0
     lsr     x8, x3, #2          /* n_vec4 */
     and     x9, x3, #3          /* tail */
-Lgram_gd4:
     cbz     x8, Lgram_gdt
+Lgram_gd4:
     ldp     q0, q1, [x6], #32
     ldp     q2, q3, [x7], #32
     fmla    v16.2d, v0.2d, v2.2d
     fmla    v17.2d, v1.2d, v3.2d
-    sub     x8, x8, #1
-    b       Lgram_gd4
+    subs    x8, x8, #1
+    b.ne    Lgram_gd4
 Lgram_gdt:
     fadd    v16.2d, v16.2d, v17.2d
     faddp   d16, v16.2d
@@ -2289,9 +2288,8 @@ Lgram_fast_89:
     mov     x16, #0
     lsl     x17, x3, #3
     and     x22, x17, #~15
+    cbz     x22, Lgram_r8_s
 Lgram_r8_v:
-    cmp     x16, x22
-    b.hs    Lgram_r8_s
     ldr     q0, [x6, x16]       /* XQ[8] */
     ldr     q1, [x7, x16]
     fmla v16.2d, v0.2d, v1.2d
@@ -2312,7 +2310,8 @@ Lgram_r8_v:
     ldr     q2, [x15, x16]
     fmla v24.2d, v0.2d, v2.2d
     add     x16, x16, #16
-    b       Lgram_r8_v
+    cmp     x16, x22
+    b.lo    Lgram_r8_v
 Lgram_r8_s:
     faddp   d16, v16.2d
     faddp d17, v17.2d
@@ -2386,9 +2385,8 @@ Lgram_tri4_kernel:
     mov     x14, #0
     lsl     x15, x3, #3
     and     x16, x15, #~15
+    cbz     x16, Ltri4_s
 Ltri4_v:
-    cmp     x14, x16
-    b.hs    Ltri4_s
     ldr     q0, [x6, x14]
     ldr q4, [x10, x14]
     ldr     q1, [x7, x14]
@@ -2412,7 +2410,8 @@ Ltri4_v:
     /* Row 3: (3,3) -> v25 */
     fmla    v25.2d, v3.2d, v7.2d
     add     x14, x14, #16
-    b       Ltri4_v
+    cmp     x14, x16
+    b.lo    Ltri4_v
 Ltri4_s:
     faddp   d16, v16.2d
     faddp d17, v17.2d
@@ -2495,9 +2494,8 @@ Lgram_rect4x4_kernel:
     mov     x14, #0
     lsl     x15, x3, #3
     and     x16, x15, #~15
+    cbz     x16, Lrect4_s
 Lrect4_v:
-    cmp     x14, x16
-    b.hs    Lrect4_s
     ldr     q0, [x6, x14]
     ldr q4, [x10, x14]
     ldr     q1, [x7, x14]
@@ -2524,7 +2522,8 @@ Lrect4_v:
     fmla v30.2d, v3.2d, v6.2d
     fmla v31.2d, v3.2d, v7.2d
     add     x14, x14, #16
-    b       Lrect4_v
+    cmp     x14, x16
+    b.lo    Lrect4_v
 Lrect4_s:
     faddp   d16, v16.2d
     faddp d17, v17.2d
@@ -2668,9 +2667,8 @@ Lqr_ols_j:
     movi    v16.2d, #0          /* sw */
     movi    v17.2d, #0          /* swy */
     mov     x11, #0
+    cbz     x16, Lqr_ols_s
 Lqr_ols_v:
-    cmp     x11, x16
-    b.hs    Lqr_ols_s
     ldr     q0, [x9, x11]
     ldr     q1, [x21, x11]
     ldr     q2, [x20, x11]
@@ -2679,7 +2677,8 @@ Lqr_ols_v:
     fadd    v16.2d, v16.2d, v0.2d
     fmla    v17.2d, v0.2d, v2.2d
     add     x11, x11, #16
-    b       Lqr_ols_v
+    cmp     x11, x16
+    b.lo    Lqr_ols_v
 Lqr_ols_s:
     faddp   d16, v16.2d
     faddp   d17, v17.2d
@@ -2736,9 +2735,8 @@ Lqr_ols_j_done:
     fmov    d0, xzr             /* abs_r_sum */
     fmov    d1, xzr             /* y_norm */
     mov     x8, #0
+    cbz     x22, Lqr_init_r_done
 Lqr_init_r:
-    cmp     x8, x22
-    b.hs    Lqr_init_r_done
     ldr     d2, [x20, x8, lsl #3]
     ldr     d3, [x7, x8, lsl #3]
     fsub    d3, d2, d3          /* rt = y - pred */
@@ -2749,7 +2747,8 @@ Lqr_init_r:
     ldr     d4, [x21, x8, lsl #3]
     fmadd   d1, d4, d2, d1
     add     x8, x8, #1
-    b       Lqr_init_r
+    cmp     x8, x22
+    b.lo    Lqr_init_r
 Lqr_init_r_done:
     ldr     d5, [x27, #C_ONE]
     fmaxnm  d1, d1, d5          /* y_norm = max(1.0, y_norm) */
@@ -2772,9 +2771,8 @@ Lqr_init_r_done:
     ldr     x11, [x28, #CTX_W_VEC]
     ldr     d6, [x27, #C_ZERO]
     mov     x12, #0
+    cbz     x22, Lqr_ipm_start
 Lqr_init_dszw:
-    cmp     x12, x22
-    b.hs    Lqr_ipm_start
     ldr     d2, [x21, x12, lsl #3] /* w_cap */
     fmul    d3, d9, d2
     str     d3, [x8, x12, lsl #3]  /* d = (1-tau)*w_cap */
@@ -2789,7 +2787,8 @@ Lqr_init_dszw:
     fadd    d4, d4, d0
     str     d4, [x11, x12, lsl #3] /* w = max(rt, 0) + 0.5*scale */
     add     x12, x12, #1
-    b       Lqr_init_dszw
+    cmp     x12, x22
+    b.lo    Lqr_init_dszw
 
 Lqr_ipm_start:
     /* Reuse x26 as iter = 0..159 (fail-closed on iteration exhaustion) */
@@ -2823,9 +2822,8 @@ Lqr_ipm_loop:
     mov     x0, #0
     lsl     x1, x22, #3
     and     x2, x1, #~15
+    cbz     x2, Lqr_res_s
 Lqr_res_v:
-    cmp     x0, x2
-    b.hs    Lqr_res_s
     ldr     q0, [x20, x0]       /* y */
     ldr     q1, [x7, x0]        /* xb */
     ldr     q2, [x8, x0]        /* d */
@@ -2850,7 +2848,8 @@ Lqr_res_v:
     fsub    v0.2d, v0.2d, v4.2d /* xi = rdt + w - z */
     str     q0, [x14, x0]
     add     x0, x0, #16
-    b       Lqr_res_v
+    cmp     x0, x2
+    b.lo    Lqr_res_v
 Lqr_res_s:
     faddp   d28, v28.2d         /* d28 = gap */
     faddp   d29, v29.2d         /* d29 = norm_d2 */
@@ -2910,9 +2909,8 @@ Lqr_xq_j4:
     movi v22.2d, #0
     movi v23.2d, #0 /* rhs 0..3 */
     mov     x4, #0
+    cbz     x2, Lqr_xq4_s
 Lqr_xq4_v:
-    cmp     x4, x2
-    b.hs    Lqr_xq4_s
     ldr     q0, [x13, x4]       /* q_diag */
     ldr     q1, [x8, x4]        /* d */
     ldr     q2, [x14, x4]       /* xi */
@@ -2937,7 +2935,8 @@ Lqr_xq4_v:
     fmla    v22.2d, v24.2d, v2.2d
     fmla    v23.2d, v25.2d, v2.2d
     add     x4, x4, #16
-    b       Lqr_xq4_v
+    cmp     x4, x2
+    b.lo    Lqr_xq4_v
 Lqr_xq4_s:
     faddp   d16, v16.2d
     faddp d17, v17.2d
@@ -3015,9 +3014,8 @@ Lqr_xq_j1:
     movi    v16.2d, #0
     movi    v20.2d, #0
     mov     x4, #0
+    cbz     x2, Lqr_xq1_s
 Lqr_xq1_v:
-    cmp     x4, x2
-    b.hs    Lqr_xq1_s
     ldr     q0, [x13, x4]
     ldr     q1, [x8, x4]
     ldr     q2, [x14, x4]
@@ -3027,7 +3025,8 @@ Lqr_xq1_v:
     fmla    v16.2d, v3.2d, v1.2d
     fmla    v20.2d, v4.2d, v2.2d
     add     x4, x4, #16
-    b       Lqr_xq1_v
+    cmp     x4, x2
+    b.lo    Lqr_xq1_v
 Lqr_xq1_s:
     faddp   d16, v16.2d
     faddp   d20, v20.2d
@@ -3115,9 +3114,8 @@ Lqr_not_conv:
     mov     x0, #0
     lsl     x1, x22, #3
     and     x2, x1, #~15
+    cbz     x2, Lqr_pred_s
 Lqr_pred_v:
-    cmp     x0, x2
-    b.hs    Lqr_pred_s
     ldr     q0, [x12, x0]       /* q_diag */
     ldr     q1, [x13, x0]       /* xi */
     ldr     q2, [x7, x0]        /* xb */
@@ -3164,7 +3162,8 @@ Lqr_pred_v:
     fminnm  v29.2d, v29.2d, v7.2d
 
     add     x0, x0, #16
-    b       Lqr_pred_v
+    cmp     x0, x2
+    b.lo    Lqr_pred_v
 Lqr_pred_s:
     fminnmp d28, v28.2d         /* d28 = ap_aff */
     fminnmp d29, v29.2d         /* d29 = ad_aff */
@@ -3223,9 +3222,8 @@ Lqr_pred_done:
     dup     v25.2d, v29.d[0]    /* vad */
     movi    v30.2d, #0          /* vgap_aff */
     mov     x0, #0
+    cbz     x2, Lqr_gaff_s
 Lqr_gaff_v:
-    cmp     x0, x2
-    b.hs    Lqr_gaff_s
     ldr     q0, [x14, x0]       /* dd_aff */
     ldr     q1, [x8, x0]        /* d */
     ldr     q2, [x9, x0]        /* s */
@@ -3240,7 +3238,8 @@ Lqr_gaff_v:
     fmla    v30.2d, v1.2d, v3.2d
     fmla    v30.2d, v2.2d, v5.2d
     add     x0, x0, #16
-    b       Lqr_gaff_v
+    cmp     x0, x2
+    b.lo    Lqr_gaff_v
 Lqr_gaff_s:
     faddp   d30, v30.2d
     cmp     x0, x1
@@ -3286,9 +3285,8 @@ Lqr_gaff_done:
     dup     v24.2d, v3.d[0]     /* vtm */
     ldr     x17, [x28, #CTX_R_D]
     mov     x0, #0
+    cbz     x2, Lqr_cor_xi_s
 Lqr_cor_xi_v:
-    cmp     x0, x2
-    b.hs    Lqr_cor_xi_s
     ldr     q0, [x8, x0]        /* d */
     ldr     q1, [x9, x0]        /* s */
     ldr     q2, [x10, x0]       /* z */
@@ -3313,7 +3311,8 @@ Lqr_cor_xi_v:
     fadd    v6.2d, v6.2d, v7.2d /* xi = r_d - cw + cz */
     str     q6, [x13, x0]
     add     x0, x0, #16
-    b       Lqr_cor_xi_v
+    cmp     x0, x2
+    b.lo    Lqr_cor_xi_v
 Lqr_cor_xi_s:
     cmp     x0, x1
     b.hs    Lqr_cor_xi_done
@@ -3361,9 +3360,8 @@ Lqr_crhs_j4:
     movi v18.2d, #0
     movi v19.2d, #0
     mov     x4, #0
+    cbz     x2, Lqr_crhs4_s
 Lqr_crhs4_v:
-    cmp     x4, x2
-    b.hs    Lqr_crhs4_s
     ldr     q0, [x13, x4]       /* xi */
     ldr     q1, [x6, x4]
     fmla v16.2d, v1.2d, v0.2d
@@ -3374,7 +3372,8 @@ Lqr_crhs4_v:
     ldr     q4, [x11, x4]
     fmla v19.2d, v4.2d, v0.2d
     add     x4, x4, #16
-    b       Lqr_crhs4_v
+    cmp     x4, x2
+    b.lo    Lqr_crhs4_v
 Lqr_crhs4_s:
     faddp   d16, v16.2d
     faddp d17, v17.2d
@@ -3417,14 +3416,14 @@ Lqr_crhs_j1:
     add     x6, x7, x5
     movi    v16.2d, #0
     mov     x4, #0
+    cbz     x2, Lqr_crhs1_s
 Lqr_crhs1_v:
-    cmp     x4, x2
-    b.hs    Lqr_crhs1_s
     ldr     q0, [x13, x4]
     ldr     q1, [x6, x4]
     fmla    v16.2d, v1.2d, v0.2d
     add     x4, x4, #16
-    b       Lqr_crhs1_v
+    cmp     x4, x2
+    b.lo    Lqr_crhs1_v
 Lqr_crhs1_s:
     faddp   d16, v16.2d
     cmp     x4, x1
@@ -3476,9 +3475,8 @@ Lqr_crhs_done:
     mov     x0, #0
     lsl     x1, x22, #3
     and     x2, x1, #~15
+    cbz     x2, Lqr_cor_s
 Lqr_cor_v:
-    cmp     x0, x2
-    b.hs    Lqr_cor_s
     ldr     q0, [x12, x0]       /* q_diag */
     ldr     q1, [x13, x0]       /* xi */
     ldr     q2, [x7, x0]        /* xb */
@@ -3523,7 +3521,8 @@ Lqr_cor_v:
     fminnm  v28.2d, v28.2d, v0.2d
     fminnm  v29.2d, v29.2d, v7.2d
     add     x0, x0, #16
-    b       Lqr_cor_v
+    cmp     x0, x2
+    b.lo    Lqr_cor_v
 Lqr_cor_s:
     fminnmp d28, v28.2d
     fminnmp d29, v29.2d
@@ -3589,9 +3588,8 @@ Lqr_cor_upd:
 
     /* Vectorized update of d, s, z, w */
     mov     x0, #0
+    cbz     x2, Lqr_upd_s
 Lqr_upd_v:
-    cmp     x0, x2
-    b.hs    Lqr_upd_s
     ldr     q0, [x14, x0]       /* dd */
     ldr     q1, [x8, x0]
     fmla v1.2d, v24.2d, v0.2d
@@ -3608,7 +3606,8 @@ Lqr_upd_v:
     fmla v5.2d, v25.2d, v6.2d
     str q5, [x11, x0]
     add     x0, x0, #16
-    b       Lqr_upd_v
+    cmp     x0, x2
+    b.lo    Lqr_upd_v
 Lqr_upd_s:
     cmp     x0, x1
     b.hs    Lqr_upd_beta
@@ -3689,12 +3688,15 @@ Lqr_ret:
 .equ EN_LOCAL,   416
 
 Leisenberg_noe_4x8:
-    stp     x29, x30, [sp, #-96]!
+    stp     x29, x30, [sp, #-144]!
     stp     x19, x20, [sp, #16]
     stp     x21, x22, [sp, #32]
     stp     x23, x24, [sp, #48]
     stp     x25, x26, [sp, #64]
     stp     d8,  d9,  [sp, #80]
+    stp     d10, d11, [sp, #96]
+    stp     d12, d13, [sp, #112]
+    stp     d14, d15, [sp, #128]
     mov     x29, sp
     sub     sp, sp, #EN_LOCAL
 
@@ -3797,12 +3799,12 @@ Len_iter_loop:
     cmp     w14, #500
     b.hi    Len_iter_done
 
-    /* Zero md[0..7] on stack */
-    add     x0, sp, #EN_MD
-    stp     xzr, xzr, [x0]
-    stp     xzr, xzr, [x0, #16]
-    stp     xzr, xzr, [x0, #32]
-    stp     xzr, xzr, [x0, #48]
+    /* Keep md[0..7] live in v12..v15 and 0.0 in v10 across all rows (zero stack spills!) */
+    movi    v10.2d, #0
+    movi    v12.2d, #0
+    movi    v13.2d, #0
+    movi    v14.2d, #0
+    movi    v15.2d, #0
 
     /* === 4x8 REGISTER-BLOCKED PICARD PASS OVER i = 0..N-4 by 4 === */
     mov     x4, #0                  /* i */
@@ -3836,12 +3838,10 @@ Len_i4_loop:
     movi v30.2d, #0
     movi v31.2d, #0
 
-    mov     x10, #0                 /* j = 0..N-1 */
+    lsr     x12, x19, #1            /* n_pairs = N / 2 */
     mov     x11, x25                /* P_cur + j*64 */
+    cbz     x12, Len_j1_tail
 Len_j2_loop:
-    add     x12, x10, #2
-    cmp     x12, x19
-    b.hi    Len_j1_tail
     /* Load 2 columns of Pi_T for all 4 rows via post-index (4 loads = 8 scalars) */
     ldr     q4, [x6], #16
     ldr     q5, [x7], #16
@@ -3887,12 +3887,12 @@ Len_j2_loop:
     fmla v29.2d, v1.2d, v7.d[1]
     fmla v30.2d, v2.2d, v7.d[1]
     fmla v31.2d, v3.2d, v7.d[1]
-    add     x10, x10, #2
     add     x11, x11, #128
-    b       Len_j2_loop
+    subs    x12, x12, #1
+    b.ne    Len_j2_loop
 Len_j1_tail:
-    cmp     x10, x19
-    b.hs    Len_j_done
+    tst     x19, #1
+    b.eq    Len_j_done
     ldr     d4, [x6]
     ldr     d5, [x7]
     ldr     d6, [x8]
@@ -3916,10 +3916,7 @@ Len_j1_tail:
     fmla v30.2d, v2.2d, v7.d[0]
     fmla v31.2d, v3.2d, v7.d[0]
 Len_j_done:
-    /* Clamp all 4 rows and update max_diff in NEON */
-    add     x0, sp, #EN_MD
-    ldp     q12, q13, [x0]
-    ldp     q14, q15, [x0, #32]
+    /* Clamp all 4 rows and update max_diff in registers v12..v15 */
     ldr     x1, [x28, #CTX_E_TILE]
     ldr     x2, [x28, #CTX_P_BAR]
     add     x2, x2, x4, lsl #3
@@ -3927,7 +3924,6 @@ Len_j_done:
     add     x6, x1, x3              /* e_tile + i*64 */
     add     x7, x25, x3             /* p_cur + i*64 */
     add     x8, x26, x3             /* p_nxt + i*64 */
-    movi    v10.2d, #0
 
     /* Row i+0 (v16..v19) */
     ld1r    {v11.2d}, [x2]
@@ -4064,10 +4060,6 @@ Len_j_done:
     fabs v3.2d, v3.2d
     fmaxnm v15.2d, v15.2d, v3.2d
 
-    add     x0, sp, #EN_MD
-    stp     q12, q13, [x0]
-    stp     q14, q15, [x0, #32]
-
     add     x4, x4, #4
     b       Len_i4_loop
 
@@ -4081,25 +4073,19 @@ Len_i1_loop:
     movi v17.2d, #0
     movi v18.2d, #0
     movi v19.2d, #0
-    mov     x10, #0
+    mov     x10, x19
     mov     x11, x25
 Len_t1_j:
-    cmp     x10, x19
-    b.hs    Len_t1_done
-    ldr     d4, [x6, x10, lsl #3]
+    ldr     d4, [x6], #8
     ldp     q0, q1, [x11]
     ldp     q2, q3, [x11, #32]
     fmla    v16.2d, v0.2d, v4.d[0]
     fmla v17.2d, v1.2d, v4.d[0]
     fmla    v18.2d, v2.2d, v4.d[0]
     fmla v19.2d, v3.2d, v4.d[0]
-    add     x10, x10, #1
     add     x11, x11, #64
-    b       Len_t1_j
-Len_t1_done:
-    add     x0, sp, #EN_MD
-    ldp     q12, q13, [x0]
-    ldp q14, q15, [x0, #32]
+    subs    x10, x10, #1
+    b.ne    Len_t1_j
     ldr     x1, [x28, #CTX_E_TILE]
     ldr     x2, [x28, #CTX_P_BAR]
     add     x2, x2, x4, lsl #3
@@ -4108,7 +4094,6 @@ Len_t1_done:
     add     x6, x1, x3
     add     x7, x25, x3
     add     x8, x26, x3
-    movi    v10.2d, #0
     ldp     q0, q1, [x6]
     ldp q2, q3, [x6, #32]
     fadd    v16.2d, v16.2d, v0.2d
@@ -4139,12 +4124,14 @@ Len_t1_done:
     fsub    v3.2d, v19.2d, v3.2d
     fabs v3.2d, v3.2d
     fmaxnm v15.2d, v15.2d, v3.2d
-    stp     q12, q13, [x0]
-    stp q14, q15, [x0, #32]
     add     x4, x4, #1
     b       Len_i1_loop
 
 Len_rows_done:
+    /* Flush max_diff v12..v15 to stack once per Picard round */
+    add     x0, sp, #EN_MD
+    stp     q12, q13, [x0]
+    stp     q14, q15, [x0, #32]
     /* Swap p_cur <-> p_nxt */
     mov     x0, x25
     mov     x25, x26
@@ -4199,22 +4186,19 @@ Len_sum_i:
     movi v17.2d, #0
     movi v18.2d, #0
     movi v19.2d, #0
-    mov     x10, #0
+    mov     x10, x19
     mov     x11, x25
 Len_sum_j:
-    cmp     x10, x19
-    b.hs    Len_sum_j_done
-    ldr     d4, [x6, x10, lsl #3]
+    ldr     d4, [x6], #8
     ldp     q0, q1, [x11]
     ldp     q2, q3, [x11, #32]
     fmla    v16.2d, v0.2d, v4.d[0]
     fmla v17.2d, v1.2d, v4.d[0]
     fmla    v18.2d, v2.2d, v4.d[0]
     fmla v19.2d, v3.2d, v4.d[0]
-    add     x10, x10, #1
     add     x11, x11, #64
-    b       Len_sum_j
-Len_sum_j_done:
+    subs    x10, x10, #1
+    b.ne    Len_sum_j
     add     x0, sp, #EN_ACC
     stp     q16, q17, [x0]
     stp     q18, q19, [x0, #32]
@@ -4356,12 +4340,15 @@ Len_fail:
     mov     x0, #0
 Len_ret:
     mov     sp, x29
+    ldp     d14, d15, [sp, #128]
+    ldp     d12, d13, [sp, #112]
+    ldp     d10, d11, [sp, #96]
     ldp     d8,  d9,  [sp, #80]
     ldp     x25, x26, [sp, #64]
     ldp     x23, x24, [sp, #48]
     ldp     x21, x22, [sp, #32]
     ldp     x19, x20, [sp, #16]
-    ldp     x29, x30, [sp], #96
+    ldp     x29, x30, [sp], #144
     ret
 
 /* ============================================================================

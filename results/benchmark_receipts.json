@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-24T16:22:10Z",
+  "generated_utc": "2026-12-25T13:51:33Z",
   "hardware": "Apple M5 Max",
   "timer_note": "Compute timings use the ARM64 fixed-rate architectural counter (CNTVCT_EL0 / CNTFRQ_EL0), NOT a CPU core cycle counter. On macOS 15+/26 Apple Silicon, XNU exposes CNTFRQ_EL0 = 1 GHz (1,000,000,000 Hz) to binaries linked against macOS 15+ SDK (covar_c, covar_c_simd) and 24 MHz (24,000,000 Hz) to binaries targeting macOS 14.0 LC_BUILD_VERSION (covar_arm64). Each binary divides ticks by its own CNTFRQ_EL0 and is cross-checked against Python perf_counter().",
   "dataset": {
@@ -38,10 +38,10 @@
   "arm64_binary_audit": {
     "bytes": 16752,
     "size_ceiling_bytes": 65536,
-    "total_instructions": 3413,
-    "neon_vector_instructions": 731,
-    "neon_arithmetic_instructions": 529,
-    "neon_q_ldst_instructions": 202,
+    "total_instructions": 3403,
+    "neon_vector_instructions": 728,
+    "neon_arithmetic_instructions": 532,
+    "neon_q_ldst_instructions": 196,
     "nm_u_empty": true,
     "otool_L_empty": true,
     "codesign_valid": true,
@@ -58,92 +58,92 @@
       "trials": 6,
       "design": "interleaved_cyclic_rotation_plus_1_warmup",
       "total_ms_all": [
-        13778.436,
-        13783.146,
-        13795.511,
-        14008.181,
-        13806.077,
-        13827.559
+        14481.729,
+        14095.778,
+        14478.098,
+        14317.166,
+        14392.248,
+        14271.519
       ],
       "wall_ms_all": [
-        13784.521,
-        13789.102,
-        13801.259,
-        14014.419,
-        13812.183,
-        13833.388
+        14487.031,
+        14100.819,
+        14483.38,
+        14324.159,
+        14398.247,
+        14277.493
       ],
-      "total_ms_median": 13800.794,
-      "total_ms_min": 13778.436,
-      "wall_ms_median": 13806.721,
-      "qr_ms_median": 13660.819,
-      "srisk_en_ms_median": 139.701
+      "total_ms_median": 14354.707,
+      "total_ms_min": 14095.778,
+      "wall_ms_median": 14361.203,
+      "qr_ms_median": 14206.649,
+      "srisk_en_ms_median": 148.492
     },
     "covar_c_simd": {
       "binary": "dist/covar_c_simd",
       "bytes": 50800,
-      "sha256": "bf0207e9e39f455fea9574b02682475ce9d9b0e116e3d99d2b2cc0711c010cd1",
+      "sha256": "b4fc9dbe151feb4ea1e828d076c9735c3dea09ee06030d39a4753521eb9a3322",
       "cntfrq_hz": 1000000000,
       "trials": 6,
       "design": "interleaved_cyclic_rotation_plus_1_warmup",
       "total_ms_all": [
-        2395.899,
-        2413.117,
-        2396.197,
-        2411.971,
-        2398.662,
-        2402.593
+        2555.528,
+        2495.784,
+        2574.903,
+        2564.647,
+        2537.486,
+        2543.301
       ],
       "wall_ms_all": [
-        2401.521,
-        2418.414,
-        2401.627,
-        2417.906,
-        2404.663,
-        2408.797
+        2560.839,
+        2501.043,
+        2579.75,
+        2571.782,
+        2544.552,
+        2549.771
       ],
-      "total_ms_median": 2400.627,
-      "total_ms_min": 2395.899,
-      "wall_ms_median": 2406.73,
-      "qr_ms_median": 2335.342,
-      "srisk_en_ms_median": 65.359
+      "total_ms_median": 2549.414,
+      "total_ms_min": 2495.784,
+      "wall_ms_median": 2555.305,
+      "qr_ms_median": 2480.508,
+      "srisk_en_ms_median": 68.976
     },
     "covar_arm64": {
       "binary": "dist/covar_arm64",
       "bytes": 16752,
-      "sha256": "54336a13d0c66ab8f44a441f9fd40580381bbba9719082ec15a75794441fd014",
+      "sha256": "4af53a3a800250634191958637e4e546fef937ee05e9580fcbfc1230bd525912",
       "cntfrq_hz": 24000000,
       "trials": 6,
       "design": "interleaved_cyclic_rotation_plus_1_warmup",
       "total_ms_all": [
-        2401.728,
-        2404.125,
-        2406.259,
-        2405.818,
-        2403.401,
-        2423.983
+        2555.876,
+        2419.968,
+        2528.284,
+        2542.586,
+        2546.746,
+        2534.131
       ],
       "wall_ms_all": [
-        2407.795,
-        2408.972,
-        2412.803,
-        2412.602,
-        2409.037,
-        2430.818
+        2561.642,
+        2425.878,
+        2534.247,
+        2547.986,
+        2553.101,
+        2539.96
       ],
-      "total_ms_median": 2404.972,
-      "total_ms_min": 2401.728,
-      "wall_ms_median": 2410.819,
-      "qr_ms_median": 2337.298,
-      "srisk_en_ms_median": 67.638
+      "total_ms_median": 2538.358,
+      "total_ms_min": 2419.968,
+      "wall_ms_median": 2543.973,
+      "qr_ms_median": 2465.906,
+      "srisk_en_ms_median": 72.283
     },
     "speedups": {
-      "total_vs_c": 5.738,
-      "total_vs_c_simd": 0.998,
-      "qr_vs_c": 5.845,
-      "qr_vs_c_simd": 0.999,
-      "srisk_en_vs_c": 2.065,
-      "srisk_en_vs_c_simd": 0.966
+      "total_vs_c": 5.655,
+      "total_vs_c_simd": 1.004,
+      "qr_vs_c": 5.761,
+      "qr_vs_c_simd": 1.006,
+      "srisk_en_vs_c": 2.054,
+      "srisk_en_vs_c_simd": 0.954
     }
   },
   "verification": {

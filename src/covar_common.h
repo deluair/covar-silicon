@@ -309,7 +309,7 @@ static inline int hardened_write_and_close(HardenedIO *io, const uint8_t *out_bu
 /* Cholesky solve for small SPD matrix A (p x p, p <= 12).
  * Attempt 0 tries pure unregularized Cholesky (reg = 0) so well-conditioned active-set
  * normal equations are never perturbed; retries add adaptive diagonal regularization. */
-static inline int cholesky_factor(const double *H, double *L, uint32_t p) {
+static inline int cholesky_factor(const double *restrict H, double *restrict L, uint32_t p) {
     double diag_max = 1.0;
     for (uint32_t i = 0; i < p; ++i) {
         double d = H[i * p + i];
@@ -344,7 +344,7 @@ static inline int cholesky_factor(const double *H, double *L, uint32_t p) {
     return 0;
 }
 
-static inline void cholesky_solve(const double *L, const double *rhs, double *sol, uint32_t p) {
+static inline void cholesky_solve(const double *restrict L, const double *restrict rhs, double *restrict sol, uint32_t p) {
     double tmp[16];
     for (uint32_t i = 0; i < p; ++i) {
         double s = rhs[i];

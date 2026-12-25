@@ -48,7 +48,7 @@ static inline double hmin2(float64x2_t v) {
     return a < b ? a : b;
 }
 
-static inline double dot_neon(const double *a, const double *b, uint32_t n) {
+static inline double dot_neon(const double *restrict a, const double *restrict b, uint32_t n) {
     float64x2_t s0 = vdupq_n_f64(0.0);
     float64x2_t s1 = vdupq_n_f64(0.0);
     float64x2_t s2 = vdupq_n_f64(0.0);
@@ -71,9 +71,9 @@ static inline double dot_neon(const double *a, const double *b, uint32_t n) {
 
 /* Fused single-pass FP64 NEON GEMV: out[t] = sum_{j=0}^{p-1} X_col[j][t] * beta[j] */
 static void gemv_x_beta_neon(
-    const double *X_col,
-    const double *beta,
-    double *out,
+    const double *restrict X_col,
+    const double *restrict beta,
+    double *restrict out,
     uint32_t t_act,
     uint32_t t_stride,
     uint32_t p
@@ -188,9 +188,9 @@ static void gemv_x_beta_neon(
 
 /* 4x4 diagonal symmetric tile of H = XQ * X^T (10 unique upper-triangle dots in ONE pass) */
 static inline void gram_diag_4x4(
-    const double *XQ_blk,
-    const double *X_blk,
-    double *H,
+    const double *restrict XQ_blk,
+    const double *restrict X_blk,
+    double *restrict H,
     uint32_t row0,
     uint32_t t_act,
     uint32_t t_stride,
@@ -249,9 +249,9 @@ static inline void gram_diag_4x4(
 
 /* 4x4 off-diagonal symmetric tile of H = XQ[row0..row0+3] * X[col0..col0+3]^T (16 accumulators) */
 static inline void gram_offdiag_4x4(
-    const double *XQ_blk,
-    const double *X_blk,
-    double *H,
+    const double *restrict XQ_blk,
+    const double *restrict X_blk,
+    double *restrict H,
     uint32_t row0,
     uint32_t col0,
     uint32_t t_act,
@@ -316,9 +316,9 @@ static inline void gram_offdiag_4x4(
 
 /* 4x4 Register-Blocked Symmetric Gram H = XQ * X^T (exact counterpart of Lgram_sym_4x4) */
 static void gram_sym_4x4_neon(
-    const double *XQ_col,
-    const double *X_col,
-    double *H,
+    const double *restrict XQ_col,
+    const double *restrict X_col,
+    double *restrict H,
     uint32_t t_act,
     uint32_t t_stride,
     uint32_t p
@@ -368,28 +368,28 @@ static void gram_sym_4x4_neon(
 }
 
 static int qr_frisch_newton_neon(
-    const double *X_col,
-    const double *y_vec,
-    const double *w_cap,
+    const double *restrict X_col,
+    const double *restrict y_vec,
+    const double *restrict w_cap,
     uint32_t t_act,
     uint32_t t_stride,
     uint32_t p,
     double tau,
-    double *beta_out,
-    Scratch *sc
+    double *restrict beta_out,
+    Scratch *restrict sc
 ) {
-    double *XQ = sc->XQ_col;
-    double *d = sc->d;
-    double *s = sc->s;
-    double *z = sc->z;
-    double *w = sc->w;
-    double *r_d = sc->r_d;
-    double *q_diag = sc->q_diag;
-    double *xi = sc->xi;
-    double *dd_aff = sc->dd_aff;
-    double *dz_aff = sc->dz_aff;
-    double *dw_aff = sc->dw_aff;
-    double *xb = sc->xb;
+    double *restrict XQ = sc->XQ_col;
+    double *restrict d = sc->d;
+    double *restrict s = sc->s;
+    double *restrict z = sc->z;
+    double *restrict w = sc->w;
+    double *restrict r_d = sc->r_d;
+    double *restrict q_diag = sc->q_diag;
+    double *restrict xi = sc->xi;
+    double *restrict dd_aff = sc->dd_aff;
+    double *restrict dz_aff = sc->dz_aff;
+    double *restrict dw_aff = sc->dw_aff;
+    double *restrict xb = sc->xb;
 
     double H[144], L[144];
     double rhs_b[16], r_p[16], rhs[16], db[16], beta[16];
@@ -829,36 +829,36 @@ static int qr_frisch_newton_neon(
 
 /* 4x8 FP64 Register-Blocked Eisenberg-Noe Clearing Kernel (exact counterpart of Leisenberg_noe_4x8) */
 static int run_eisenberg_noe_neon(
-    const ParsedInput *inp,
-    double *out_shortfall,
-    double *out_eq_loss,
-    double *out_tot_def,
-    double *out_cont_def,
-    double *out_rounds,
-    double *out_bank_freq,
-    Scratch *sc
+    const ParsedInput *restrict inp,
+    double *restrict out_shortfall,
+    double *restrict out_eq_loss,
+    double *restrict out_tot_def,
+    double *restrict out_cont_def,
+    double *restrict out_rounds,
+    double *restrict out_bank_freq,
+    Scratch *restrict sc
 ) {
     const uint32_t N = inp->hdr.N;
     const uint32_t K = inp->hdr.K_topos;
     const uint32_t M = inp->hdr.M_scen;
-    const double *p_bar = inp->p_bar;
-    const double *e_base = inp->e_base;
-    const double *shocks = inp->shocks;
+    const double *restrict p_bar = inp->p_bar;
+    const double *restrict e_base = inp->e_base;
+    const double *restrict shocks = inp->shocks;
 
     double *p_cur = sc->p_cur;
     double *p_nxt = sc->p_nxt;
-    double *e_tile = sc->e_tile;
-    double *inflow_base = sc->inflow_base;
+    double *restrict e_tile = sc->e_tile;
+    double *restrict inflow_base = sc->inflow_base;
     const float64x2_t vzero = vdupq_n_f64(0.0);
 
     for (uint32_t k = 0; k < K; ++k) {
-        const double *pt = inp->Pi_T + (size_t)k * N * N;
-        double *sf_k = out_shortfall + (size_t)k * M;
-        double *el_k = out_eq_loss + (size_t)k * M;
-        double *td_k = out_tot_def + (size_t)k * M;
-        double *cd_k = out_cont_def + (size_t)k * M;
-        double *rd_k = out_rounds + (size_t)k * M;
-        double *bf_k = out_bank_freq + (size_t)k * N;
+        const double *restrict pt = inp->Pi_T + (size_t)k * N * N;
+        double *restrict sf_k = out_shortfall + (size_t)k * M;
+        double *restrict el_k = out_eq_loss + (size_t)k * M;
+        double *restrict td_k = out_tot_def + (size_t)k * M;
+        double *restrict cd_k = out_cont_def + (size_t)k * M;
+        double *restrict rd_k = out_rounds + (size_t)k * M;
+        double *restrict bf_k = out_bank_freq + (size_t)k * N;
 
         for (uint32_t i = 0; i < N; ++i) {
             bf_k[i] = 0.0;
@@ -883,6 +883,8 @@ static int run_eisenberg_noe_neon(
             uint32_t iters_lane[8] = {0, 0, 0, 0, 0, 0, 0, 0};
 
             for (uint32_t it = 1; it <= 500; ++it) {
+                const double *restrict pc = p_cur;
+                double *restrict pn = p_nxt;
                 float64x2_t md0 = vzero, md1 = vzero, md2 = vzero, md3 = vzero;
                 uint32_t i = 0;
 
@@ -905,7 +907,7 @@ static int run_eisenberg_noe_neon(
                         float64x2_t w2 = vld1q_f64(r2 + j);
                         float64x2_t w3 = vld1q_f64(r3 + j);
 
-                        const double *pj0 = p_cur + (size_t)j * 8;
+                        const double *pj0 = pc + (size_t)j * 8;
                         float64x2_t p0 = vld1q_f64(pj0 + 0);
                         float64x2_t p1 = vld1q_f64(pj0 + 2);
                         float64x2_t p2 = vld1q_f64(pj0 + 4);
@@ -936,7 +938,7 @@ static int run_eisenberg_noe_neon(
                         a32 = vfmaq_laneq_f64(a32, p2, w3, 1); a33 = vfmaq_laneq_f64(a33, p3, w3, 1);
                     }
                     if (j < N) {
-                        const double *pj = p_cur + (size_t)j * 8;
+                        const double *pj = pc + (size_t)j * 8;
                         float64x2_t p0 = vld1q_f64(pj + 0), p1 = vld1q_f64(pj + 2);
                         float64x2_t p2 = vld1q_f64(pj + 4), p3 = vld1q_f64(pj + 6);
                         float64x2_t w0 = vdupq_n_f64(r0[j]), w1 = vdupq_n_f64(r1[j]);
@@ -955,8 +957,8 @@ static int run_eisenberg_noe_neon(
                     #define EN_CLAMP_ROW(R_OFF, V0, V1, V2, V3) do { \
                         float64x2_t _vpb = vdupq_n_f64(p_bar[i + (R_OFF)]); \
                         const double *_ei = e_tile + (size_t)(i + (R_OFF)) * 8; \
-                        const double *_pi = p_cur  + (size_t)(i + (R_OFF)) * 8; \
-                        double *_po       = p_nxt  + (size_t)(i + (R_OFF)) * 8; \
+                        const double *_pi = pc     + (size_t)(i + (R_OFF)) * 8; \
+                        double *_po       = pn     + (size_t)(i + (R_OFF)) * 8; \
                         float64x2_t _n0 = vminnmq_f64(_vpb, vmaxnmq_f64(vzero, vaddq_f64((V0), vld1q_f64(_ei + 0)))); \
                         float64x2_t _n1 = vminnmq_f64(_vpb, vmaxnmq_f64(vzero, vaddq_f64((V1), vld1q_f64(_ei + 2)))); \
                         float64x2_t _n2 = vminnmq_f64(_vpb, vmaxnmq_f64(vzero, vaddq_f64((V2), vld1q_f64(_ei + 4)))); \
@@ -982,7 +984,7 @@ static int run_eisenberg_noe_neon(
                     float64x2_t a0 = vzero, a1 = vzero, a2 = vzero, a3 = vzero;
                     for (uint32_t j = 0; j < N; ++j) {
                         float64x2_t pij = vdupq_n_f64(row[j]);
-                        const double *pj = p_cur + (size_t)j * 8;
+                        const double *pj = pc + (size_t)j * 8;
                         a0 = vfmaq_f64(a0, pij, vld1q_f64(pj + 0));
                         a1 = vfmaq_f64(a1, pij, vld1q_f64(pj + 2));
                         a2 = vfmaq_f64(a2, pij, vld1q_f64(pj + 4));
@@ -990,8 +992,8 @@ static int run_eisenberg_noe_neon(
                     }
                     float64x2_t vpb = vdupq_n_f64(p_bar[i]);
                     const double *ei = e_tile + (size_t)i * 8;
-                    const double *pi = p_cur + (size_t)i * 8;
-                    double *po = p_nxt + (size_t)i * 8;
+                    const double *pi = pc + (size_t)i * 8;
+                    double *po = pn + (size_t)i * 8;
 
                     float64x2_t n0 = vminnmq_f64(vpb, vmaxnmq_f64(vzero, vaddq_f64(a0, vld1q_f64(ei + 0))));
                     float64x2_t n1 = vminnmq_f64(vpb, vmaxnmq_f64(vzero, vaddq_f64(a1, vld1q_f64(ei + 2))));

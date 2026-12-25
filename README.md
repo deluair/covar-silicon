@@ -74,15 +74,27 @@ All three binaries execute the **exact same algorithm, tolerances, convergence c
 
 | Engine | Compiler / Flags | Binary Size | Compute (ms, `CNTVCT_EL0`) | Wall-Clock (ms, `perf_counter`) | QR + 1,000x Boot (ms) | SRISK + 30k Clearing (ms) | vs Scalar C | vs Matched NEON-C |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`dist/covar_c`** | `clang -O3 -mcpu=native -fno-tree-vectorize -fno-slp-vectorize` | `50,728 B` (`49.5 KB`) | `13,800.79` | `13,806.72` | `13,660.82` | `139.70` | `1.00x` | `0.17x` |
-| **`dist/covar_c_simd`** | `clang -O3 -mcpu=native` (matched `<arm_neon.h>` microkernels) | `50,800 B` (`49.6 KB`) | `2,400.63` | `2,406.73` | `2,335.34` | `65.36` | `5.75x` | `1.00x` |
-| **`dist/covar_arm64`** | Raw ARM64+NEON (`0` dylibs, `731` NEON: `529` arith + `202` Q-ld/st) | **`16,752 B`** (`16.4 KB`) | **`2,404.97`** | **`2,410.82`** | **`2,337.30`** | **`67.64`** | **`5.74x`** | **`1.00x`** (`0.998x`) |
+| **`dist/covar_c`** | `clang -O3 -mcpu=native -fno-tree-vectorize -fno-slp-vectorize` | `50,728 B` (`49.5 KB`) | `14,354.71` | `14,361.20` | `14,206.65` | `148.49` | `1.00x` | `0.18x` |
+| **`dist/covar_c_simd`** | `clang -O3 -mcpu=native` (matched `<arm_neon.h>` + `restrict`, strict IEEE-754) | `50,800 B` (`49.6 KB`) | `2,549.41` | `2,555.31` | `2,480.51` | `68.98` | `5.63x` | `1.00x` |
+| **`dist/covar_arm64`** | Raw ARM64+NEON (`0` dylibs, `728` NEON: `532` arith + `196` Q-ld/st) | **`16,752 B`** (`16.4 KB`) | **`2,538.36`** | **`2,543.97`** | **`2,465.91`** | **`72.28`** | **`5.66x`** | **`1.00x`** (`1.004x`) |
 
 > **Timer Frequency Note (`CNTFRQ_EL0`):** On macOS 15+/26 Apple Silicon, XNU exposes `CNTFRQ_EL0 = 1 GHz` (`1,000,000,000 Hz`) to binaries linked against macOS 15+ SDK (`covar_c`, `covar_c_simd`) and `24 MHz` (`24,000,000 Hz`) to standalone binaries targeting macOS 14.0 `LC_BUILD_VERSION` (`covar_arm64`). Each engine divides its `CNTVCT_EL0` ticks by its own `CNTFRQ_EL0`; wall-clock `perf_counter()` independently confirms all three timings within `~6 ms` of process startup/I/O overhead.
 
 ### What the Matched-Kernel Benchmark Actually Shows
-- **Microkernel design vs. raw assembly:** Porting the exact same 4×4 blocked Gram, fused single-pass GEMV, 4-column `XQ`/`r_p`/`rhs` + branchless NEON step-length reductions, and 4×8 clearing kernel into `<arm_neon.h>` intrinsics brings `dist/covar_c_simd` into **exact performance parity (`1.00x`, `0.18%` delta)** with hand-written raw ARM64 assembly (`2,400.63 ms` vs. `2,404.97 ms`), while both deliver **`5.74x–5.75x`** speedup over scalar `-O3` C (`13,800.79 ms`).
-- **What raw ARM64+NEON still wins:** Zero dynamic library dependencies (`nm -u` empty, `otool -L` empty, direct Darwin `SVC #0x80` syscalls), **`3.0x` smaller executable** (`16,752 B` vs. `50,800 B`), complete deterministic instruction-level control (`3,413` pure instructions, `731` NEON instructions: `529` `.2d`/`.16b` vector compute + `202` 128-bit `Q` load/store), and zero compiler codegen drift.
+- **Microkernel design vs. raw assembly:** Porting the exact same 4×4 blocked Gram, fused single-pass GEMV, 4-column `XQ`/`r_p`/`rhs` + branchless NEON step-length reductions, and 4×8 clearing kernel into `<arm_neon.h>` intrinsics with `restrict` brings `dist/covar_c_simd` into **exact performance parity (`1.00x`, `0.44%` delta)** with hand-written raw ARM64 assembly (`2,549.41 ms` vs. `2,538.36 ms`), while both deliver **`5.63x–5.66x`** speedup over scalar `-O3` C (`14,354.71 ms`).
+- **What raw ARM64+NEON still wins:** Zero dynamic library dependencies (`nm -u` empty, `otool -L` empty, direct Darwin `SVC #0x80` syscalls), **`3.0x` smaller executable** (`16,752 B` vs. `50,800 B`), complete deterministic instruction-level control (`3,403` pure instructions, `728` NEON instructions: `532` `.2d`/`.16b` vector compute + `196` 128-bit `Q` load/store), and zero compiler codegen drift.
+
+### Complete 66/66 Apple M5 Max Census Receipt (Dec 25, 2026)
+
+| Field | Value |
+| :--- | :--- |
+| **`arm64_ms`** | `2,538.358 ms` (`CNTVCT_EL0` median of 6 interleaved cyclic trials + 1 warmup; `qr=2,465.906 ms`, `srisk+en=72.283 ms`; `wall=2,543.973 ms`) |
+| **`fair_c_ms`** | `2,549.414 ms` (`clang -O3 -mcpu=native`, strict IEEE-754 matched `<arm_neon.h>` + `restrict`; `qr=2,480.508 ms`, `srisk+en=68.976 ms`; scalar C: `14,354.707 ms`) |
+| **`live_ratio`** | **`1.004x`** (`fair_c_ms / arm64_ms = 2,549.414 / 2,538.358 = 1.0044x`; `5.655x` vs. scalar `-O3` C) |
+| **`prior_ratio`** | `0.998x` (`2,400.627 / 2,404.972 ms`, Dec 24, 2026 Apple M5 Max) |
+| **`handicap_fixed`** | Symmetric: (a) ARM64 (`src/covar_arm64.s`) converted all hot 2-branch loops to 1-branch bottom-tested loops and held Eisenberg-Noe `md0..md3` in NEON registers `v12..v15` (0 `eor.16b` stalls, `movi.2d #0` throughout); (b) C-SIMD (`src/covar_c_simd.c`, `src/covar_common.h`) added missing `restrict` qualifiers across all hot pointers |
+| **`c_ffast_math_check`** | `PASS` — zero `-ffast-math` flags across all build scripts (`clang -O3 -mcpu=native`, strict IEEE-754 FP64) |
+| **`verdict`** | **TIE (`1.004x` vs. matched strict-IEEE-754 NEON-C; `5.66x` vs. scalar C)** — bit-exact `0.000e+00` vs. prior ARM64 payload, `7.11e-14` coefs / `0.0` EN shortfall vs. NEON-C, `5.369e-10` vs. HiGHS LP, `scripts/verify.sh` 100% PASS |
 
 ---
 
@@ -104,7 +116,7 @@ All three binaries execute the **exact same algorithm, tolerances, convergence c
 - **Adrian-Brunnermeier-Style State Variables & 25% Sector Overlap**: The 7 state variables substitute VIX, `DFF - DTB3`, and term/credit spread levels for realized volatility, TED spread, and spread changes; the September 10, 2001 week is skipped across a 14-day gap; each sector mechanically accounts for `25%` of the equal-weighted 4-sector system return $X_t^{\text{sys}}$; bootstrap CIs cover the 5% tail and overlap across all four sectors.
 - **Where Raw ARM64+NEON Loses**:
   1. **Portability**: `dist/covar_arm64` targets macOS Apple Silicon (`arm64-apple-darwin`) exclusively via Darwin `SVC #0x80` syscalls and will not run on Linux ARM64 or x86-64.
-  2. **Raw Throughput vs. Matched NEON-C**: Once the exact same register-blocked microkernels are written in C with `<arm_neon.h>` intrinsics, Apple Clang `-O3 -mcpu=native` matches raw ARM64 assembly (`2,400.63 ms` vs. `2,404.97 ms`) with far better portability and maintainability.
+  2. **Raw Throughput vs. Matched NEON-C**: Once the exact same register-blocked microkernels are written in C with `<arm_neon.h>` intrinsics and `restrict`, Apple Clang `-O3 -mcpu=native` matches raw ARM64 assembly (`2,549.41 ms` vs. `2,538.36 ms`, `1.004x`) with far better portability and maintainability.
   3. **Multi-Core & High-Dimensional Scaling**: All three binaries are intentionally single-threaded (`CNTVCT_EL0` single-core throughput comparison); a multi-threaded implementation parallelizing the $B = 1{,}000$ bootstrap draws and `30,000` clearing scenarios across Apple Silicon performance cores would finish substantially faster. For arbitrary high-dimensional $P \gg 11$ quantile regressions, Apple AMX / Accelerate `dgemm` + `dpotrf` would surpass hand-written NEON.
 
 ---
@@ -128,12 +140,12 @@ python3 scripts/fetch_data.py --verify
 
 ## Pure ARM64+NEON vs. Rust / C (LLVM): Does It Make Sense Here?
 
-> **Empirical Verdict (covar-silicon):** **No for general production (`1.00×`, statistical tie vs matched NEON-C / LLVM) — Rust / C with explicit NEON intrinsics is the pragmatic choice.** Exact dead heat (0.998×, 2,405 vs 2,401 ms) once 4×4 blocked Gram + 4×8 clearing are ported to NEON-C; all 5.74× comes from algorithmic blocking + NEON, which Rust/C captures 100%. Virtually all of the speedup over scalar C (`5.74×`) and high-level runtimes comes from algorithmic design and 128-bit NEON vectorization — both equally achievable in Rust (`std::arch::aarch64`) or C (`<arm_neon.h>`) with cross-platform portability and compile-time safety. Raw ARM64+NEON's distinct value here is the `16,752 B` zero-libc Mach-O footprint and direct instruction-level auditability.
+> **Empirical Verdict (covar-silicon):** **No for general production (`1.004×`, statistical tie vs matched NEON-C / LLVM) — Rust / C with explicit NEON intrinsics is the pragmatic choice.** Exact dead heat (`1.004×`, `2,538.36` vs `2,549.41 ms`) once 4×4 blocked Gram + 4×8 clearing are ported to NEON-C with `restrict`; all `5.66×` comes from algorithmic blocking + NEON, which Rust/C captures 100%. Virtually all of the speedup over scalar C (`5.66×`) and high-level runtimes comes from algorithmic design and 128-bit NEON vectorization — both equally achievable in Rust (`std::arch::aarch64`) or C (`<arm_neon.h>`) with cross-platform portability and compile-time safety. Raw ARM64+NEON's distinct value here is the `16,752 B` zero-libc Mach-O footprint and direct instruction-level auditability.
 
 | Comparison Dimension | Raw ARM64+NEON (this binary) | Matched NEON-C / LLVM (`-O3 -mcpu=native`) | Scalar-C (`-O3` no-vec) | High-Level Baseline |
 | :--- | :--- | :--- | :--- | :--- |
-| **Primary Workload** (`12,020 QR IPM Regressions + SRISK + 30k Eisenberg-Noe`) | **`2,404.97 ms`** (`1.00×`) | `2,400.63 ms` (**`1.00×`**) | `13,800.79 ms` (`5.74×`) | — (Scalar-C 5.74×) |
-| **Binary Footprint & Imports** | **`16,752 B`**, `731` NEON/Q ops, **`0` libc/libm imports** | `50,800 B` (`clang`/LLVM; same backend as `rustc`) | ~`34–51 KiB` (`libm`) | Runtime + packages (`100+ MiB`) |
+| **Primary Workload** (`12,020 QR IPM Regressions + SRISK + 30k Eisenberg-Noe`) | **`2,538.36 ms`** (`1.00×`) | `2,549.41 ms` (**`1.004×`**) | `14,354.71 ms` (`5.66×`) | — (Scalar-C 5.66×) |
+| **Binary Footprint & Imports** | **`16,752 B`**, `728` NEON/Q ops, **`0` libc/libm imports** | `50,800 B` (`clang`/LLVM; same backend as `rustc`) | ~`34–51 KiB` (`libm`) | Runtime + packages (`100+ MiB`) |
 | **Portability, Safety & Multi-Core** | macOS Apple Silicon only; manual ABI/register/bounds audit; single-core | Cross-platform (`arm64`/`x86_64`), memory-safe in Rust, trivial `rayon`/`pthread` | Cross-platform; compiler-checked | Cross-platform; rapid prototyping |
 
 *Cross-suite context (66 dual-audited Apple Silicon repos, `n = 62` algorithm-matched NEON-C baselines):* median raw ARM64+NEON vs. matched LLVM NEON-C is **`1.005×`** (IQR `[0.925×, 1.113×]`, geomean `1.025×`; `9` clear wins `>= 1.20×`, `10` modest wins `1.10×–1.19×`, `23` ties `0.95×–1.09×`, `20` LLVM wins `< 0.95×`). Across the program, **85%–95% of the speedup over Python/Stata/SciPy comes from leaving interpreted runtimes, redesigning algorithms, and writing explicit 128-bit NEON vectorization** — all of which Rust or C captures with full portability; pure raw ARM64 machine code pays off selectively in tight register-pressure, bitmask, or branchless sequential microkernels.
