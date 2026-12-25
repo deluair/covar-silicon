@@ -131,6 +131,6 @@ print("OK: results/benchmark_receipts.json matches all 3 shipped binary digests 
 PY
 
 echo "=== [7/7] Run Full Pytest Suite ==="
-pytest -v
+python3 -m pytest -v
 
 echo "=== ALL NON-MUTATING VERIFICATION GATES PASSED ==="

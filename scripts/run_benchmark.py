@@ -511,7 +511,7 @@ def main() -> int:
     srisk_en_speedup_vs_simd = float(b_simd["srisk_en_ms_median"]) / float(b_arm["srisk_en_ms_median"])
 
     receipts = {
-        "generated_utc": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),  # noqa: UP017
         "hardware": cpu_brand,
         "timer_note": (
             "Compute timings use the ARM64 fixed-rate architectural counter (CNTVCT_EL0 / CNTFRQ_EL0), "

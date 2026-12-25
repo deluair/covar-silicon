@@ -275,7 +275,7 @@ def do_download(refresh: bool, repin: bool = False) -> int:
 
     manifest: dict[str, object] = {
         "schema_version": 1,
-        "generated_utc": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),  # noqa: UP017
         "fdic_filter": FDIC_FILTER,
         "fdic_repdte": FDIC_REPDTE,
         "file_count": len(entries),

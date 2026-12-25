@@ -235,7 +235,8 @@ def generate_benchmark_figure(
     bars = ax.barh(range(len(vals)), vals, color=colors, edgecolor="#334155", linewidth=0.5)
     ax.set_yticks(range(len(vals)))
     ax.set_yticklabels(labels, fontsize=8.0, color="#1E293B")
-    for bar, v, lr in zip(bars, vals, lrmes_v, strict=True):
+    assert len(bars) == len(vals) == len(lrmes_v)
+    for bar, v, lr in zip(bars, vals, lrmes_v):
         ax.text(
             v + max(vals) * 0.015,
             bar.get_y() + bar.get_height() / 2.0,
@@ -275,7 +276,8 @@ def generate_benchmark_figure(
     ax2 = ax.twinx()
     ax2.grid(False)
     ax2.plot(x_pos, cont_pct, color="#7C3AED", marker="D", markersize=7.5, lw=2.0, label="Contagion Freq (% scen)")
-    for xp, cp, e in zip(x_pos, cont_pct, en_list, strict=True):
+    assert len(x_pos) == len(cont_pct) == len(en_list)
+    for xp, cp, e in zip(x_pos, cont_pct, en_list):
         ax2.text(
             xp - 0.14,
             cp - 0.85,
@@ -330,7 +332,8 @@ def generate_benchmark_figure(
         f"{tot_vals[1]:,.0f} ms\n({tot_vals[0]/tot_vals[1]:.2f}x vs C)",
         f"{tot_vals[2]:,.0f} ms\n({sp['total_vs_c']:.2f}x vs C | {sp['total_vs_c_simd']:.2f}x vs NEON-C)",
     ]
-    for i, (tv, tg) in enumerate(zip(tot_vals, tags, strict=True)):
+    assert len(tot_vals) == len(tags)
+    for i, (tv, tg) in enumerate(zip(tot_vals, tags)):
         ax.text(i, tv + max(tot_vals) * 0.025, tg, ha="center", va="bottom", fontsize=8.3, fontweight="bold", color="#0F172A")
 
     # Inset callout for Stage 3+4 (SRISK + 30k Clearing) sub-benchmark
